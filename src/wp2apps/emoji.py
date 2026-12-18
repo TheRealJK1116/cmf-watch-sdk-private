@@ -86,6 +86,30 @@ def build(glyphs: dict[int, bytes]) -> bytes:
     return bytes(out)
 
 
+def rom(font: bytes) -> bytes:
+    """A checked font as built into a firmware (wp2_core::emoji::Rom): the header and index as they are, each glyph's
+    pixels as runs of up to 255 alike."""
+    cps = check(font)
+    head = HEAD.size + ENTRY.size * len(cps)
+    for i in range(len(cps)):
+        if ENTRY.unpack_from(font, HEAD.size + i * ENTRY.size)[3] != head + i * GLYPH:
+            raise ValueError("glyphs out of index order")  # what build() writes; the ROM finds glyph i there
+    starts, runs = [], bytearray()
+    for g in range(len(cps)):
+        starts.append(len(runs))
+        px = font[head + g * GLYPH:head + (g + 1) * GLYPH]
+        i = 0
+        while i < len(px):
+            n = 1
+            while i + 3 * n < len(px) and n < 255 and px[i + 3 * n:i + 3 * n + 3] == px[i:i + 3]:
+                n += 1
+            runs += bytes((n,)) + px[i:i + 3]
+            i += 3 * n
+    starts.append(len(runs))
+    body = font[:head] + struct.pack(f"<{len(starts)}I", *starts) + runs
+    return b"WP2E" + struct.pack("<III", head + len(cps) * GLYPH, head, 16 + len(body)) + body
+
+
 def check(data: bytes) -> list[int]:
     """The code points of a pack the stub takes (wp2_core::emoji::Check); ValueError says what it refuses."""
     if len(data) < HEAD.size:
@@ -108,6 +132,24 @@ def check(data: bytes) -> list[int]:
         cps.append(cp)
         prev = cp
     return cps
+
+
+SHEET_COLUMNS = 32  # scripts/emoji-sheet
+
+
+def from_sheet(png: Path) -> dict[int, bytes]:
+    """The built-in emoji (fw/emoji, scripts/emoji-sheet): SIDE x SIDE cells of the sheet, SHEET_COLUMNS per row, one
+    per character of the .txt next to it, in its order."""
+    cps = [ord(c) for c in png.with_suffix(".txt").read_text().strip()]
+    w, h, rgba = icon.read_png(png.read_bytes())
+    if w != SHEET_COLUMNS * SIDE or h < -(-len(cps) // SHEET_COLUMNS) * SIDE:
+        raise ValueError(f"{png}: {w}x{h} does not hold {len(cps)} cells of {SIDE} px, {SHEET_COLUMNS} a row")
+    glyphs = {}
+    for i, cp in enumerate(cps):
+        x0, y0 = i % SHEET_COLUMNS * SIDE, i // SHEET_COLUMNS * SIDE
+        cell = b"".join(rgba[((y0 + y) * w + x0) * 4:((y0 + y) * w + x0 + SIDE) * 4] for y in range(SIDE))
+        glyphs[cp] = glyph(SIDE, SIDE, cell)
+    return glyphs
 
 
 def code_point(stem: str) -> int | None:

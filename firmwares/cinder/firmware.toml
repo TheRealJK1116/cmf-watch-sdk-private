@@ -4,3 +4,4 @@
 [wp2]
 stub = "cinder-wp2-stub"  # firmwares/cinder/wp2-stub
 weak = 350                # Settings > Vibration: "Weak" at 35 %
+emoji = "fw/emoji/twemoji.png"  # built-in emoji (docs/emoji.md "Built in")

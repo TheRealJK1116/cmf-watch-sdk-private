@@ -47,6 +47,17 @@ pub struct StubHeader {
     pub applist_grid_layout: extern "C" fn(*mut u8) -> i32,
     /// version 6: replaces `bl fs_open` in the stock emoji font open (emoji.rs)
     pub emoji_open: extern "C" fn(*mut u8, *const u8, u32) -> i32,
+    /// version 7: the address of the firmware's own emoji (wp2_core::emoji::Rom), 0 for none; wp2apps writes it
+    /// when it appends the ROM to app.bin
+    pub emoji_rom: u32,
+}
+
+/// Where link.ld puts `.header`.
+const HEADER_AT: usize = 0x1025_A080;
+
+/// `emoji_rom` of the header in flash: wp2apps sets it after the build, so it is read, never taken from HEADER.
+pub fn header_rom() -> *const u32 {
+    (HEADER_AT + core::mem::offset_of!(StubHeader, emoji_rom)) as *const u32
 }
 
 unsafe impl Sync for StubHeader {}
@@ -54,7 +65,7 @@ unsafe impl Sync for StubHeader {}
 /// The stock set of hooks; `wp2apps firmware` reads the header back (src/wp2apps/firmware.py, add_stub).
 pub const HEADER: StubHeader = StubHeader {
     magic: *b"WP2S",
-    version: 6,
+    version: 7,
     boot: wp2_boot,
     ble: ble::wp2_ble_default,
     view_proc: view::wp2_view_proc,
@@ -74,6 +85,7 @@ pub const HEADER: StubHeader = StubHeader {
     wake: wfproc::wp2_wake,
     applist_grid_layout: applist::wp2_applist_grid,
     emoji_open: emoji::wp2_emoji_open,
+    emoji_rom: 0,
 };
 
 // Replaces `bl 0x10146AA4` (ResFbHeap init, 4 of its 8 arguments on the stack) at 0x101884FA.

@@ -25,6 +25,7 @@ out = "target"           # optional; default target/<name>/
 stub = "fmc-wp2-stub"    # cargo package of the stub binary
 weak = 350               # optional: a fourth vibration level, permille
 motor = 700              # optional: stock vibrations at this share
+emoji = "fw/emoji/twemoji.png"  # optional: built-in emoji (docs/emoji.md "Built in")
 
 [wp3]                    # Watch 3 Pro, stock 1.0.1.77
 stub = "fmc-wp3-stub"

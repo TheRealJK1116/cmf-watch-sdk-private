@@ -30,6 +30,8 @@ STUB_HEADER_V4 = struct.Struct("<4sIIIIIII5I5II")
 STUB_HEADER_V5 = struct.Struct("<4sIIIIIII5I5III")
 # header version 6 adds the emoji pack's font open (fw/wp2-stub/src/emoji.rs, docs/emoji.md)
 STUB_HEADER_V6 = struct.Struct("<4sIIIIIII5I5IIII")
+# header version 7 adds emoji_rom: the address of the firmware's own emoji (add_emoji), 0 for none
+STUB_HEADER_V7 = struct.Struct("<4sIIIIIII5I5IIIII")
 VIEW_TABLE, VIEW_TABLE_END = 0x100004B8, 0x100013E8
 # 0x101461AC and 0x10055458 hold the same values but bound neighbouring tables (docs/recon.md)
 VIEW_START_LITERALS = (0x1018BC24, 0x1018DF3C)
@@ -288,9 +290,11 @@ def _swap_hook(out: bytearray, at: int, target: int) -> int:
 
 
 def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, reserve: bool = True,
-          weak: int | None = None, label: str | None = None, _verify: bool = True) -> bytes:
+          weak: int | None = None, label: str | None = None, emoji: bytes | None = None,
+          _verify: bool = True) -> bytes:
     """motor: stock vibrations at this many permille of their strength; reserve: the loader's heap reservation;
-    weak: a fourth vibration level at this many permille; label: the firmware's name, "<version>-<label>" on the About page (add_label)."""
+    weak: a fourth vibration level at this many permille; label: the firmware's name, "<version>-<label>" on the About page (add_label);
+    emoji: a font (wp2apps.emoji.build) the stub serves when no pack is installed (add_emoji)."""
     if _verify and not hashlib.sha256(app).hexdigest().startswith(STOCK_SHA256_PREFIX):
         raise ValueError("not the stock JX402 1.0.0.73 app.bin (sha256 mismatch)")
     if stub is not None and not reserve:
@@ -312,6 +316,10 @@ def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, re
     out += bytes(-len(out) % 4)
     if label:
         add_label(out, app, label)
+    if emoji is not None:
+        if stub is None:
+            raise ValueError("built-in emoji need the stub")
+        add_emoji(out, emoji)
     # stock size stops before the appended ksdfs tail; appended code must be covered
     fix_acth(out, None if stub is not None or label else size)
     check_acth(out)
@@ -321,15 +329,17 @@ def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, re
 def add_stub(out: bytearray, stub: bytes) -> None:
     version = struct.unpack_from("<I", stub, 4)[0]
     header = {2: STUB_HEADER_V2, 3: STUB_HEADER_V3, 4: STUB_HEADER_V4, 5: STUB_HEADER_V5,
-              6: STUB_HEADER_V6}.get(version, STUB_HEADER)
+              6: STUB_HEADER_V6, 7: STUB_HEADER_V7}.get(version, STUB_HEADER)
     magic, version, boot, ble, view_proc, view_name, applist, widget, *rest = header.unpack_from(stub)
     guard = rest[:5]
     types, proc_list, image_cf, image_unpack, source, wake, grid, emoji = (*rest[5:], 0, 0, 0, 0, 0, 0, 0, 0)[:8]
+    if version >= 7 and rest[13]:
+        raise ValueError("bad stub header: emoji_rom is set by add_emoji")
     base = APP_VBASE + STUB_OFFSET
     hooks = (ble, applist, proc_list, image_cf, image_unpack, source, wake, grid, emoji)
     code = (boot, view_proc) + tuple(p for p in hooks if p)
     code += tuple(guard)
-    if (magic != b"WP2S" or version not in (1, 2, 3, 4, 5, 6) or not all(p & 1 for p in code)
+    if (magic != b"WP2S" or version not in (1, 2, 3, 4, 5, 6, 7) or not all(p & 1 for p in code)
             or not all(base <= p & ~1 < base + len(stub) for p in (*code, view_name))):
         raise ValueError("bad stub header")
     if widget:
@@ -471,6 +481,18 @@ def add_stub_wp3(out: bytearray, stub: bytes) -> None:
             put(out, lit, struct.pack("<I", WP3_HEAP_OLD), struct.pack("<I", WP3_HEAP_NEW))
         put(out, WP3_BOOT_CALL, thumb_bl(WP3_BOOT_CALL, WP3_STOCK_HEAP_INIT), thumb_bl(WP3_BOOT_CALL, boot & ~1))
         put(out, WP3_BLE_CALL, thumb_bl(WP3_BLE_CALL, WP3_STOCK_BLE_READ), thumb_bl(WP3_BLE_CALL, ble & ~1))
+
+
+def add_emoji(out: bytearray, font: bytes) -> None:
+    """Appends the font as a ROM (wp2apps.emoji.rom) and points the stub header's emoji_rom at it; the stub (header
+    version 7) hands it to the stock reader when no pack is installed (docs/emoji.md "Built in")."""
+    from . import emoji  # ponytail: emoji imports install, which imports this module
+    if struct.unpack_from("<I", out, STUB_OFFSET + 4)[0] < 7:
+        raise ValueError("built-in emoji need stub header version 7")
+    out += bytes(-len(out) % 4)
+    struct.pack_into("<I", out, STUB_OFFSET + STUB_HEADER_V6.size, APP_VBASE + len(out))
+    out += emoji.rom(font)
+    out += bytes(-len(out) % 4)
 
 
 def add_label(out: bytearray, stock: bytes, name: str) -> str:

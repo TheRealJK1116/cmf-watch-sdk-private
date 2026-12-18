@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import skipUnless
 
-from wp2apps import cli, firmware, paths
+from wp2apps import cli, firmware, paths, emoji
 
 try:
     STOCK = paths.stock_app()
@@ -380,6 +380,18 @@ class FirmwareTest(unittest.TestCase):
             firmware.patch(STOCK, fake_stub(applist=0x1025A120))
 
     @skipUnless(HAVE_STOCK, "needs JX402_V1.0.0.73.bin")
+    def test_emoji_rom_appended_and_pointed_at(self):
+        font = emoji.build({0x1F308: bytes(emoji.GLYPH)})
+        out = bytearray(firmware.STUB_OFFSET) + b"WP2S" + struct.pack("<I", 7) + bytes(firmware.STUB_HEADER_V7.size)
+        firmware.add_emoji(out, font)
+        at = struct.unpack_from("<I", out, firmware.STUB_OFFSET + firmware.STUB_HEADER_V6.size)[0] - 0x10000000
+        self.assertEqual(at % 4, 0)
+        self.assertEqual(bytes(out[at:at + 4]), b"WP2E")
+        self.assertEqual(bytes(out[at:]).rstrip(b"\0"), emoji.rom(font).rstrip(b"\0"))
+        old = bytearray(firmware.STUB_OFFSET) + b"WP2S" + struct.pack("<I", 6) + bytes(0x80)
+        with self.assertRaises(ValueError):
+            firmware.add_emoji(old, font)
+
     def test_stub_too_big_rejected(self):
         with self.assertRaises(ValueError):
             firmware.patch(STOCK, fake_stub() + bytes(firmware.STUB_MAX))

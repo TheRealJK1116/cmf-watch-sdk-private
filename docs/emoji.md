@@ -1,13 +1,14 @@
-# Emoji pack
+# Emoji
 
-The stock notifications draw emoji from one font, `/NAND:C/emoji28.font` (52 Twemoji on the Watch Pro 2). Stub 15
-lets the phone or a computer replace it with a pack of up to 1024 emoji of its own, installed over BLE like an app.
-Watch Pro 2 only for now; the Watch 3 Pro stub refuses the slot.
+The stock notifications draw emoji from one font, `/NAND:C/emoji28.font` (52 Twemoji on the Watch Pro 2). FMC and
+Cinder carry 519 of their own in flash (stub 16, "Built in" below): the most used emoji and the newest. Stub 15 also
+lets a computer replace them with a pack of up to 1024 emoji, installed over BLE like an app. Watch Pro 2 only for
+now; the Watch 3 Pro stub refuses the slot.
 
 ```bash
 wp2apps emoji pack path/to/pngs --output pack.font            # <code point>.png files, e.g. Twemoji's 72x72/
 wp2apps emoji install pack.font --address <watch> --reboot     # shows from the next start
-wp2apps emoji remove --address <watch> --reboot                # the stock 52 again
+wp2apps emoji remove --address <watch> --reboot                # the built-in ones again
 ```
 
 - A pack replaces the stock font, it is not added to it: put the stock emoji in too if you want them (Twemoji has
@@ -18,13 +19,29 @@ wp2apps emoji remove --address <watch> --reboot                # the stock 52 ag
 - Only code points from U+1F300 up show. Lower ones (❤ U+2764, ✅, ☀, ⭐) go to the text font, which has no colour; the
   packer leaves them out and says so. Sequences (👨‍👩‍👧, flags) are drawn as their parts. Skin tone modifiers
   (U+1F3FB..U+1F3FF) also go to the emoji font: the packer adds them blank with advance 0, so 👋🏽 shows as 👋.
-- Every firmware with stub 15 has the hook (FMC and Cinder take it from `wp2_stub::HEADER`); without a pack the
-  watch shows the stock 52 as before.
+- Every firmware with stub 15 has the hook (FMC and Cinder take it from `wp2_stub::HEADER`). Without a pack the
+  watch shows its built-in emoji, or the stock 52 for a firmware without them.
 - Artwork with a licence that forbids redistribution (Apple Color Emoji) is for your own watch only: never commit it
   or ship it with a release.
 - The font opens once, at boot: an installed or removed pack shows from the next start (`--reboot` restarts the watch
   with `AT REBOOT`).
 - A pack goes over the install channel at 128 B a request: about 2.7 KB per emoji, so 450 emoji are 1.2 MB.
+
+## Built in
+
+A firmware's `emoji` key (`firmware.toml`, Watch Pro 2) names a sheet: `fw/emoji/twemoji.png`, 30 × 30 cells, one per
+character of `twemoji.txt` (fw/emoji/README.md: which 519, the Twemoji licence, `scripts/emoji-sheet` to draw it
+again). `wp2apps build` packs them as a pack would be, then appends the font to `app.bin` as a ROM
+(`wp2_core::emoji::Rom`): header and index as they are, the pixels run-length coded (707 KB for 519, about half). The
+NOR app partition has about 950 KB after the stock app; 250 KB stay free.
+
+Stub header version 7 carries the ROM's address (`emoji_rom`, written by `firmware.add_emoji`). When no pack opens,
+`wp2_emoji_open` hands the reader a file of its own instead of the stock path: `file.mp` is a mount whose file system
+table (`+0x1C`) has read, lseek, tell and close over the ROM, the position in `file.filep`. The stock `fs_read`,
+`fs_seek`, `fs_tell` and `fs_close` call through that table (`0x10107238`: `mp->fs->read`), so the reader needs no
+other hook, and nothing is written to FAT. Order at boot: an installed pack (`M.pkg`), the ROM, the stock file.
+
+Not covered: the loader's `Api::emoji_read` still reads the pack or the stock font, not the ROM.
 
 ## How it works
 

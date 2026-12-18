@@ -11,7 +11,7 @@ from . import firmware, paths
 
 ELF_DIR = paths.ROOT / "fw/target/thumbv7em-none-eabi/release"
 MODELS = {"wp2": (paths.FIRMWARE, paths.stock_app), "wp3": (paths.FIRMWARE_WP3, paths.stock_app_wp3)}
-KEYS = {"wp2": {"stub", "weak", "motor"}, "wp3": {"stub"}}
+KEYS = {"wp2": {"stub", "weak", "motor", "emoji"}, "wp3": {"stub"}}
 
 
 def load(folder: Path) -> dict:
@@ -48,8 +48,10 @@ def build(folder: Path, ota: bool = False, version_code: int | None = None) -> l
         if model == "wp3":
             app = firmware.patch_wp3(stock_app(), stub.read_bytes(), label=name)
         else:
+            from . import emoji  # ponytail: emoji imports install, which imports firmware
+            font = emoji.build(emoji.from_sheet(paths.ROOT / spec["emoji"])) if "emoji" in spec else None
             app = firmware.patch(stock_app(), stub.read_bytes(), motor=spec.get("motor"), weak=spec.get("weak"),
-                                 label=name)
+                                 label=name, emoji=font)
         (out / f"app-{model}.bin").write_bytes(app)
         built.append(out / f"app-{model}.bin")
         if ota:

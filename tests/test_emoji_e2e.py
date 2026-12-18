@@ -1,7 +1,7 @@
-"""Emoji pack (docs/emoji.md, stub 15): `wp2apps emoji install` puts a pack into the emoji slot, and from the next
-boot the stock emoji font reader (the one sans32 draws notifications with) has its index; a bad pack is refused and
-is not taken; a second pack replaces the first (open since boot: the stub applies installs and removals at the
-next boot, docs/emoji.md); `emoji remove` brings the stock font back. The emulator cannot draw the glyphs (alpha
+"""Emoji (docs/emoji.md, stub 16): FMC boots with its built-in emoji (fw/emoji, served from flash). `wp2apps emoji
+install` puts a pack into the emoji slot, and from the next boot the stock emoji font reader (the one sans32 draws
+notifications with) has its index; a bad pack is refused and is not taken; a second pack replaces the first (open since boot: the stub applies installs and removals at the
+next boot, docs/emoji.md); `emoji remove` brings the built-in ones back. The emulator cannot draw the glyphs (alpha
 images stop it, docs/emoji.md) and calling the reader through gdb on a stock thread's stack is not safe, so the test
 reads the reader's index in RAM: the code points and file offsets it will fetch pixels by. Needs target/app-wp2.bin
 (scripts/build-fw). WP2_NETSIM_INSTANCE=93."""
@@ -14,7 +14,6 @@ from tests.e2e import harness
 from wp2apps import cli, emoji, install, paths
 
 EMOJI_FONT = 0x380436F8  # the stock reader's single font object: +0x30 index, +0x34 count, +0x48 open
-STOCK_COUNT, STOCK_FIRST = 52, 0x1F3BE
 BOOT = "*** Booting Zephyr"
 OUT = paths.ROOT / "runs" / "emoji"
 
@@ -38,6 +37,9 @@ def pack_index(data: bytes) -> bytes:
     return data[emoji.HEAD.size:emoji.HEAD.size + count * emoji.ENTRY.size]
 
 
+BUILT_IN = pack_index(emoji.build(emoji.from_sheet(paths.ROOT / "fw/emoji/twemoji.png")))
+
+
 def reboot_with(emu, *args) -> str:
     boots = emu.uart().count(BOOT)
     out = harness.cli_out(["emoji", *args, "--reboot"])
@@ -50,9 +52,8 @@ def reboot_with(emu, *args) -> str:
 class EmojiPackTest(unittest.TestCase):
     def test_install_refuse_remove(self):
         with harness.installed([], name="emoji") as (emu, port):
-            stock = index(emu)
-            self.assertEqual(len(stock), STOCK_COUNT * emoji.ENTRY.size)
-            self.assertEqual(struct.unpack_from("<I", stock)[0], STOCK_FIRST)
+            self.assertEqual(index(emu), BUILT_IN)  # read from flash through the stub's file table
+            self.assertNotIn("wrong default emoji code", emu.uart())
 
             OUT.mkdir(parents=True, exist_ok=True)
             (OUT / "pack.font").write_bytes(PACK)
@@ -75,7 +76,7 @@ class EmojiPackTest(unittest.TestCase):
             self.assertEqual(index(emu), pack_index(PACK2))
 
             reboot_with(emu, "remove", "--hci-port", port)
-            self.assertEqual(index(emu), stock)
+            self.assertEqual(index(emu), BUILT_IN)
 
 
 if __name__ == "__main__":
