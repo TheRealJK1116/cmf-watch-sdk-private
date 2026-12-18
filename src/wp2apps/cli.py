@@ -108,8 +108,9 @@ EMPTY_SDFS = b"sdfs.bin".ljust(16, b"\0") + struct.pack("<I", 0x40).ljust(0x30, 
 def ota_image(image: Path, app: bytes, tmp: Path, version_code: int | None = None, temp_only: bool = False,
               empty_res_e: bool = False) -> Path:
     """`image` with app.bin inside TEMP.bin (outer AOTA -> TEMP.bin -> app.bin) replaced by `app`. empty_res_e: res_e
-    (only Exercise reads /NAND:E) is an empty SDFS with the next partition version; the watch rewrites a partition
-    whose version or CRC differs from what it holds (docs/recon.md "Cinder: deleted stock apps")."""
+    (only Exercise reads /NAND:E) is an empty SDFS with the res_e version `app` expects (firmware.patch empty_res_e): the
+    installer writes a resource file whose version differs from the running app's table, and the new app checks the
+    written version against its own table at boot (docs/recon.md "Cinder: deleted stock apps")."""
     outer, inner, temp, out = tmp / "outer", tmp / "inner", tmp / "TEMP.bin", tmp / "out.bin"
     paths.fwkit("unpack", image, outer)
     paths.fwkit("unpack", "--no-raw", outer / "raw/TEMP.bin.bin", inner)
@@ -127,10 +128,13 @@ def ota_image(image: Path, app: bytes, tmp: Path, version_code: int | None = Non
         (outer / "parts/res_e.bin.part").write_bytes(stored)
         xml = (outer / "ota.xml").read_text()
         block = re.search(r"<partition>(?:(?!</partition>).)*<file_name>res_e\.bin</file_name>.*?</partition>", xml, re.S)
-        version = int(re.search(r"<version>([^<]*)</version>", block.group()).group(1), 0)
+        version = firmware.res_version(app, firmware.RES_E_ID)
+        if version == int(re.search(r"<version>([^<]*)</version>", block.group()).group(1), 0):
+            raise ValueError("app.bin expects the stock res_e version, so the watch would skip the empty res_e: "
+                             "patch it with empty_res_e")
         # the raw size and CRC: the stock describes resource partitions by their unpacked bytes
         _edit_xml(outer / "ota.xml", "res_e.bin", file_size=len(stored), orig_size=len(EMPTY_SDFS),
-                  checksum=zlib.crc32(EMPTY_SDFS), version=version + 1)
+                  checksum=zlib.crc32(EMPTY_SDFS), version=version)
     if temp_only:  # what `cmf-watch-utils emu ota` sends: entries ota.xml + TEMP.bin, no AGPS trailer
         hdr = bytearray((outer / "hdr.bin").read_bytes())
         if hdr[0x220:0x228] != b"TEMP.bin":
