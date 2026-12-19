@@ -93,6 +93,8 @@ mod view {
         touching: bool,
         // the sheet was opened by a long press in the stock app list (LAUNCH_SHEET): any answer goes back there
         sheet_back: bool,
+        // the stub's open animation was told this view has its first screen up (StubRam open_ready, stub 19)
+        ready_told: bool,
     }
     const ASK_CLOSE: u8 = 1;
     const ASK_DELETE: u8 = 2;
@@ -115,6 +117,7 @@ mod view {
         back: false,
         touching: false,
         sheet_back: false,
+        ready_told: false,
     };
 
     fn st() -> &'static mut Menu {
@@ -145,7 +148,13 @@ mod view {
             FOCUS | DEFOCUS => {
                 let m = st();
                 // a DEFOCUS after our SUSPEND is the AOD overlay, not a view over the app: no pause
-                app::DEFOCUSED.store(msg == DEFOCUS && !m.asleep, Ordering::Release);
+                // nor the one the stock sends a view it creates while the stub's open slides it in (stub 19): the old
+                // view keeps the focus until the slide ends, and the app's first frame must show during it
+                #[cfg(not(feature = "wp3"))]
+                let sliding = sliding_in();
+                #[cfg(feature = "wp3")]
+                let sliding = false;
+                app::DEFOCUSED.store(msg == DEFOCUS && !m.asleep && !sliding, Ordering::Release);
                 // the panel is on once the view is focused: a WAKE that went to another view (or never came) must not
                 // keep direct drawing paused. m.asleep stays: the key that woke the panel is still eaten.
                 if msg == FOCUS && crate::display::suspended() {
@@ -351,9 +360,18 @@ mod view {
         let Some(entry) = m.entries.get(row).copied().flatten() else { return };
         m.launched = row;
         match app::launch(entry.slot) {
+            // the app's frame slides in over the menu once the app has its first screen up (swipe.rs open)
+            #[cfg(not(feature = "wp3"))]
+            Ok(()) => swipe::open(app::millis()),
+            #[cfg(feature = "wp3")]
             Ok(()) => show_app(true),
             Err(code) => fail(row, code),
         }
+    }
+
+    // the app has its first screen up (or there is no app: the menu, the sheet or an error is that screen)
+    fn ready() -> bool {
+        !app::running() || app::READY.load(Ordering::Acquire) || crate::display::active()
     }
 
     // a tap on an app widget (stub card.rs) opened the view: start that slot as if its row was tapped; an
@@ -473,8 +491,11 @@ mod view {
     extern "C" fn tick(_timer: *mut c_void) {
         crate::lv::tick();
         let m = st();
+        let root = crate::lv::root();
+        let frame = if root.is_null() { ui::image() } else { root };
         let back = if !app::running() || m.back { swipe::Back::Pop } else { swipe::Back::Menu };
-        match swipe::tick(app::millis(), back_frame(m), back) {
+        let step = if swipe::open_tick(app::millis(), frame, ready()) { swipe::tick(app::millis(), back_frame(m), back) } else { swipe::Step::No };
+        match step {
             // the finger is the frame's now: the app's touch ends there (LVGL sends its objects PRESS_LOST)
             swipe::Step::Took(x, y) => {
                 if core::mem::take(&mut m.touching) {
@@ -532,7 +553,24 @@ mod view {
             m.failed = None;
             restore(row);
         }
+        // read before the flush: a frame the app publishes after it waits for the next tick's
+        let up = ready();
         ui::flush(ui::PUBLISHED.swap(wp2_core::gfx::EMPTY, Ordering::Acquire));
+        // the stub slides this view in from the stock list once its first screen is in it (fw/wp2-stub/src/open.rs)
+        if !m.ready_told && up {
+            m.ready_told = true;
+            let ram = crate::plat::stub_ram();
+            if ram.version() >= 19 {
+                ram.open_ready = 1;
+            }
+        }
+    }
+
+    // the stub's open slides this view in (stub 19): it has no focus yet
+    #[cfg(not(feature = "wp3"))]
+    fn sliding_in() -> bool {
+        let ram = crate::plat::stub_ram();
+        ram.version() >= 19 && ram.open_state != 0 && u32::from(ram.open_new) == crate::display::view()
     }
 
     // The stock exempts its own workout views from "return to watch face"; an app gets the same while it runs. Before
