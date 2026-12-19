@@ -69,7 +69,9 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 32 = Watch 3 Pro widget cards and app pages: the app widget (wgt_reg 0x18 in a relocated table), page views
 //      0x151 + slot, PUSH for all 24 slots, long press in the stock app list opens the loader's sheet; the Watch Pro 2
 //      stub is unchanged
-pub const STUB_VERSION: u32 = 32;
+// 33 = iOS ANCS & stock notification fixes: UTF-8 safe title/body copy, body offset fix, multi-chunk title
+//      overwrite guard, ANCS attribute length clamping and multi-packet reassembly (msg.rs); stub header version 16
+pub const STUB_VERSION: u32 = 33;
 // this build's stub takes every model's slot count
 const _: () = assert!(STUB_VERSION >= crate::model::WP2.slots_stub && STUB_VERSION >= crate::model::WP3.slots_stub);
 /// the Watch 3 Pro's first stub with widget cards and app pages (the loader's sheet offers them from this one on)

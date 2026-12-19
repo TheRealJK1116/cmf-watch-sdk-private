@@ -54,6 +54,16 @@ BLE_DISCONN_SITES = (
     (0x100CC130, 0x101B9A32),  # "wewear connect: 0"
     (0x100E0568, 0x101464B4),  # r4 == 0 disconnect-only block
 )
+# header version 16 adds UTF-8 safe notification copy & iOS ANCS fixes (fw/wp2-stub/src/msg.rs)
+STUB_HEADER_V16 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIIIIIIII3I5I")
+STOCK_MEMCPY = 0x101BF3AA
+MSG_TITLE_COPY_CALL, MSG_BODY_COPY_CALL = 0x100C463E, 0x100C468A
+MSG_BODY_OFF_FIX = (0x100C463C, bytes.fromhex("0a93"), bytes.fromhex("0a96"))  # str r3 -> str r6 (unclamped title_len)
+MSG_BLE_TITLE_LIMIT = (0x100D4E6A, bytes.fromhex("3a2b"), bytes.fromhex("fe2b"))  # cmp r3, #58 -> #254
+MSG_DETAIL_TITLE_WRAP = (0x10072CA4, bytes.fromhex("4b1c4ff6fe711940"), bytes.fromhex("490000bf00bf00bf"))  # 2-line title
+ANCS_TITLE_COPY_CALL = 0x100530E8
+ANCS_REQ_ATTRS_CALL, STOCK_ANCS_WRITE_CP = 0x100536D6, 0x10053598
+ANCS_DS_NOTIFY_CALL, STOCK_ANCS_DS_NOTIFY = 0x100533D0, 0x10052A64
 AOD_CALL, STOCK_AOD_ENTER = 0x1005E13C, 0x100677C0
 # header version 12 adds the launcher's key callback (fw/wp2-stub/src/key.rs): the literal it registers with
 # ui_manager_register_callback(3, …) at 0x1005DEAC (docs/recon.md "Launcher key handler"); and setlist_view's layout
@@ -482,20 +492,23 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
               6: STUB_HEADER_V6, 7: STUB_HEADER_V7, 8: STUB_HEADER_V8, 9: STUB_HEADER_V9,
               10: STUB_HEADER_V10, 11: STUB_HEADER_V11, 12: STUB_HEADER_V12,
               13: STUB_HEADER_V13, 14: STUB_HEADER_V14,
-              15: STUB_HEADER_V15}.get(version, STUB_HEADER)
+              15: STUB_HEADER_V15, 16: STUB_HEADER_V16}.get(version, STUB_HEADER)
     magic, version, boot, ble, view_proc, view_name, applist, widget, *rest = header.unpack_from(stub)
     guard = rest[:5]
-    types, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, gesture, push, face, \
-        refuse, refused, aod, key, settings, face_presenter, emoji_rom, \
-        *ble_disconn = (*rest[5:], *(0,) * 23)[:23]
+    (types, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, gesture, push, face,
+     refuse, refused, aod, key, settings, face_presenter, emoji_rom,
+     ble_d1, ble_d2, ble_d3,
+     msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify) = (*rest[5:], *(0,) * 28)[:28]
+    ble_disconn = (ble_d1, ble_d2, ble_d3)
     if emoji_rom:
         raise ValueError("bad stub header: emoji_rom is set by add_emoji")
     base = APP_VBASE + STUB_OFFSET
     hooks = (ble, applist, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, push, face,
-             refuse, aod, key, settings, face_presenter, *ble_disconn)
+             refuse, aod, key, settings, face_presenter, *ble_disconn,
+             msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify)
     code = (boot, view_proc) + tuple(p for p in hooks if p)
     code += tuple(guard)
-    if (magic != b"WP2S" or version not in range(1, 16) or not all(p & 1 for p in code)
+    if (magic != b"WP2S" or version not in range(1, 17) or not all(p & 1 for p in code)
             or not all(base <= p & ~1 < base + len(stub) for p in (*code, view_name))):
         raise ValueError("bad stub header")
     if gesture:
@@ -585,6 +598,24 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
     for (at, stock), hook in zip(BLE_DISCONN_SITES, ble_disconn):
         if hook:
             put(out, at, thumb_bl(at, stock), thumb_bl(at, hook & ~1))
+    if msg_copy_title:
+        put(out, *MSG_BODY_OFF_FIX)
+        put(out, MSG_TITLE_COPY_CALL, thumb_bl(MSG_TITLE_COPY_CALL, STOCK_MEMCPY),
+            thumb_bl(MSG_TITLE_COPY_CALL, msg_copy_title & ~1))
+        put(out, *MSG_BLE_TITLE_LIMIT)
+        put(out, *MSG_DETAIL_TITLE_WRAP)
+    if msg_copy_body:
+        put(out, MSG_BODY_COPY_CALL, thumb_bl(MSG_BODY_COPY_CALL, STOCK_MEMCPY),
+            thumb_bl(MSG_BODY_COPY_CALL, msg_copy_body & ~1))
+    if ancs_copy_title:
+        put(out, ANCS_TITLE_COPY_CALL, thumb_bl(ANCS_TITLE_COPY_CALL, STOCK_MEMCPY),
+            thumb_bl(ANCS_TITLE_COPY_CALL, ancs_copy_title & ~1))
+    if ancs_req_attrs:
+        put(out, ANCS_REQ_ATTRS_CALL, thumb_bl(ANCS_REQ_ATTRS_CALL, STOCK_ANCS_WRITE_CP),
+            thumb_bl(ANCS_REQ_ATTRS_CALL, ancs_req_attrs & ~1))
+    if ancs_ds_notify:
+        put(out, ANCS_DS_NOTIFY_CALL, thumb_bl(ANCS_DS_NOTIFY_CALL, STOCK_ANCS_DS_NOTIFY),
+            thumb_bl(ANCS_DS_NOTIFY_CALL, ancs_ds_notify & ~1))
     if emoji:
         put(out, EMOJI_OPEN_CALL, thumb_bl(EMOJI_OPEN_CALL, STOCK_FS_OPEN), thumb_bl(EMOJI_OPEN_CALL, emoji & ~1))
     if types:

@@ -8,6 +8,7 @@ pub mod ble;
 pub mod card;
 pub mod emoji;
 pub mod key;
+pub mod msg;
 pub mod open;
 pub mod settings;
 pub mod swipe;
@@ -88,6 +89,12 @@ pub struct StubHeader {
     pub ble_disconn_1: Option<unsafe extern "C" fn()>,
     pub ble_disconn_2: Option<unsafe extern "C" fn()>,
     pub ble_disconn_3: Option<unsafe extern "C" fn()>,
+    /// version 16: UTF-8 safe notification copy and iOS ANCS fixes (msg.rs); None keeps the stock calls
+    pub msg_copy_title: Option<extern "C" fn(*mut u8, *const u8, usize) -> *mut u8>,
+    pub msg_copy_body: Option<extern "C" fn(*mut u8, *const u8, usize) -> *mut u8>,
+    pub ancs_copy_title: Option<unsafe extern "C" fn()>,
+    pub ancs_req_attrs: Option<extern "C" fn(u32, *mut u8, u32, u32) -> u32>,
+    pub ancs_ds_notify: Option<extern "C" fn(u32, *const u8, u16) -> u32>,
 }
 
 /// Where link.ld puts `.header`.
@@ -103,7 +110,7 @@ unsafe impl Sync for StubHeader {}
 /// The stock set of hooks; `wp2apps firmware` reads the header back (src/wp2apps/firmware.py, add_stub).
 pub const HEADER: StubHeader = StubHeader {
     magic: *b"WP2S",
-    version: 15,
+    version: 16,
     boot: wp2_boot,
     ble: ble::wp2_ble_default,
     view_proc: view::wp2_view_proc,
@@ -138,6 +145,11 @@ pub const HEADER: StubHeader = StubHeader {
     ble_disconn_1: Some(ble::wp2_ble_disconnect_1),
     ble_disconn_2: Some(ble::wp2_ble_disconnect_2),
     ble_disconn_3: Some(ble::wp2_ble_disconnect_3),
+    msg_copy_title: Some(msg::wp2_msg_copy_title),
+    msg_copy_body: Some(msg::wp2_msg_copy_body),
+    ancs_copy_title: Some(msg::wp2_ancs_copy_title),
+    ancs_req_attrs: Some(msg::wp2_ancs_req_attrs),
+    ancs_ds_notify: Some(msg::wp2_ancs_ds_notify),
 };
 
 // Replaces `bl 0x10146AA4` (ResFbHeap init, 4 of its 8 arguments on the stack) at 0x101884FA.
