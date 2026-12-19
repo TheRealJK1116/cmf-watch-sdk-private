@@ -41,7 +41,9 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 18 = the previous screen under the back swipe, the page cut to its circle (underlay.rs)
 // 19 = Cinder: a new screen opened by a tap slides in from the right over the old one (open.rs); stub header
 //      version 9
-pub const STUB_VERSION: u32 = 19;
+// 20 = BLE disconnect alert: buzz + notification popup on phone disconnect, muted during DND or by
+//      /NAND:/wp2apps/<slot>_d_off (ble.rs); stub header version 12
+pub const STUB_VERSION: u32 = 20;
 // INFO for this slot answers the stub's version instead of a package header; an older stub answers BadRequest
 pub const STUB_SLOT: u8 = 0xFE;
 // stub 15: BEGIN/DELETE for this slot install or remove the emoji pack, /NAND:/wp2apps/M.pkg (docs/emoji.md)
@@ -206,6 +208,8 @@ pub struct StubRam {
     // figOS: 1 while the screen sleeps into the always-on display figOS draws (the figOS stub's AOD hook sets it,
     // the late-resume hook wfproc.rs wp2_wake clears it)
     pub aod: u8,
+    // stub 20: tick (ms | 1) of the last BLE disconnect alert, for 4-second debounce across the 3 hooks (ble.rs)
+    pub disconn_tick: u32,
 }
 
 pub const VERSION_MAGIC: u32 = 0x5653_5057; // "WPSV"
@@ -266,6 +270,8 @@ mod tests {
         assert_eq!(offset_of!(StubRam, open_ready), 0xC15);
         assert_eq!(offset_of!(StubRam, opens), 0xC20);
         assert_eq!(offset_of!(StubRam, open_ms), 0xC24);
+        // stub 20: BLE disconnect alert debounce tick
+        assert_eq!(offset_of!(StubRam, disconn_tick), 0xC28);
         assert!(size_of::<StubRam>() <= 0xE00);
     }
 

@@ -67,6 +67,10 @@ pub struct StubHeader {
     /// version 11: replaces early-suspend's `bl` of the stock AOD enter (0x100677C0 at 0x1005E13C, only when the AOD
     /// setting is on); None keeps the stock AOD
     pub aod: Option<extern "C" fn()>,
+    /// version 12: BLE disconnect alert hooks (ble.rs); None keeps the stock calls
+    pub ble_disconn_1: Option<unsafe extern "C" fn()>,
+    pub ble_disconn_2: Option<unsafe extern "C" fn()>,
+    pub ble_disconn_3: Option<unsafe extern "C" fn()>,
 }
 
 unsafe impl Sync for StubHeader {}
@@ -74,7 +78,7 @@ unsafe impl Sync for StubHeader {}
 /// The stock set of hooks; `wp2apps firmware` reads the header back (src/wp2apps/firmware.py, add_stub).
 pub const HEADER: StubHeader = StubHeader {
     magic: *b"WP2S",
-    version: 11,
+    version: 12,
     boot: wp2_boot,
     ble: ble::wp2_ble_default,
     view_proc: view::wp2_view_proc,
@@ -102,6 +106,9 @@ pub const HEADER: StubHeader = StubHeader {
     refuse_proc: view::wp2_refuse,
     refused: &[0; 8],
     aod: None,
+    ble_disconn_1: Some(ble::wp2_ble_disconnect_1),
+    ble_disconn_2: Some(ble::wp2_ble_disconnect_2),
+    ble_disconn_3: Some(ble::wp2_ble_disconnect_3),
 };
 
 // Replaces `bl 0x10146AA4` (ResFbHeap init, 4 of its 8 arguments on the stack) at 0x101884FA.

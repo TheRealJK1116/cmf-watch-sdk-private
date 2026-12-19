@@ -46,6 +46,14 @@ PUSH_JUMP_CALL, STOCK_JUMP = 0x101893EC, 0x101891F8
 STUB_HEADER_V10 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIII")
 # header version 11 adds the AOD hook (figOS's always-on display): early-suspend's call of the stock AOD enter
 STUB_HEADER_V11 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIIII")
+# header version 12 adds the BLE disconnect alert hooks (fw/wp2-stub/src/ble.rs): three stock `bl` sites fired on
+# phone disconnect
+STUB_HEADER_V12 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIIII3I")
+BLE_DISCONN_SITES = (
+    (0x1015F778, 0x1014C818),  # "Ble disconnected MAC"
+    (0x100CC130, 0x101B9A32),  # "wewear connect: 0"
+    (0x100E0568, 0x101464B4),  # r4 == 0 disconnect-only block
+)
 AOD_CALL, STOCK_AOD_ENTER = 0x1005E13C, 0x100677C0
 FACE_VIEW = 0x10
 # the thread switch-out hook printks "Thread %p run time %d ms" for a thread of priority <= 14 that ran > 10 ms; it
@@ -443,17 +451,17 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
     version = struct.unpack_from("<I", stub, 4)[0]
     header = {2: STUB_HEADER_V2, 3: STUB_HEADER_V3, 4: STUB_HEADER_V4, 5: STUB_HEADER_V5,
               6: STUB_HEADER_V6, 7: STUB_HEADER_V7, 8: STUB_HEADER_V8, 9: STUB_HEADER_V9,
-              10: STUB_HEADER_V10, 11: STUB_HEADER_V11}.get(version, STUB_HEADER)
+              10: STUB_HEADER_V10, 11: STUB_HEADER_V11, 12: STUB_HEADER_V12}.get(version, STUB_HEADER)
     magic, version, boot, ble, view_proc, view_name, applist, widget, *rest = header.unpack_from(stub)
     guard = rest[:5]
-    types, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, gesture, push, face, \
-        refuse, refused, aod = (*rest[5:], *(0,) * 16)[:16]
+    (types, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, gesture, push, face,
+     refuse, refused, aod, ble_d1, ble_d2, ble_d3) = (*rest[5:], *(0,) * 19)[:19]
     base = APP_VBASE + STUB_OFFSET
     hooks = (ble, applist, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, push, face,
-             refuse, aod)
+             refuse, aod, ble_d1, ble_d2, ble_d3)
     code = (boot, view_proc) + tuple(p for p in hooks if p)
     code += tuple(guard)
-    if (magic != b"WP2S" or version not in range(1, 12) or not all(p & 1 for p in code)
+    if (magic != b"WP2S" or version not in range(1, 13) or not all(p & 1 for p in code)
             or not all(base <= p & ~1 < base + len(stub) for p in (*code, view_name))):
         raise ValueError("bad stub header")
     if gesture:
@@ -531,6 +539,9 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
         put(out, PUSH_JUMP_CALL, thumb_bl(PUSH_JUMP_CALL, STOCK_JUMP), thumb_bl(PUSH_JUMP_CALL, push & ~1))
     if aod:
         put(out, AOD_CALL, thumb_bl(AOD_CALL, STOCK_AOD_ENTER), thumb_bl(AOD_CALL, aod & ~1))
+    for (at, stock), hook in zip(BLE_DISCONN_SITES, (ble_d1, ble_d2, ble_d3)):
+        if hook:
+            put(out, at, thumb_bl(at, stock), thumb_bl(at, hook & ~1))
     if emoji:
         put(out, EMOJI_OPEN_CALL, thumb_bl(EMOJI_OPEN_CALL, STOCK_FS_OPEN), thumb_bl(EMOJI_OPEN_CALL, emoji & ~1))
     if types:
