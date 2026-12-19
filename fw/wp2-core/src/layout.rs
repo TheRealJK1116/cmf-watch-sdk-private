@@ -66,9 +66,14 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 //      docs/emoji.md "Built in"); stub header version 14
 // 31 = BLE disconnect alert: a buzz and a notification when the phone goes, for the owner who turned it on in the
 //      disconn-alert app (its file /NAND:/wp2apps/<slot>_d_on, ble.rs), not under do-not-disturb; stub header version 15
-pub const STUB_VERSION: u32 = 31;
+// 32 = Watch 3 Pro widget cards and app pages: the app widget (wgt_reg 0x18 in a relocated table), page views
+//      0x151 + slot, PUSH for all 24 slots, long press in the stock app list opens the loader's sheet; the Watch Pro 2
+//      stub is unchanged
+pub const STUB_VERSION: u32 = 32;
 // this build's stub takes every model's slot count
 const _: () = assert!(STUB_VERSION >= crate::model::WP2.slots_stub && STUB_VERSION >= crate::model::WP3.slots_stub);
+/// the Watch 3 Pro's first stub with widget cards and app pages (the loader's sheet offers them from this one on)
+pub const STUB_WP3_CARDS: u32 = 32;
 // INFO for this slot answers the stub's version instead of a package header; an older stub answers BadRequest
 pub const STUB_SLOT: u8 = 0xFE;
 // stub 15: BEGIN/DELETE for this slot install or remove the emoji pack, /NAND:/wp2apps/M.pkg (docs/emoji.md)
@@ -224,8 +229,8 @@ pub struct StubRam {
     // bytes unset, so the loader trusts stub_version only behind the magic (as kick_magic)
     pub version_magic: u32,
     pub stub_version: u32,
-    // stub 8, PUSH: millis() | 1 of the last write per slot, [widget, blob]; 0 = none since boot. PUSH is the Watch
-    // Pro 2's only (the Watch 3 Pro stub answers NoApp); slots 16..23 are in push_at_hi, at the end, so no field moves
+    // stub 8, PUSH: millis() | 1 of the last write per slot, [widget, blob]; 0 = none since boot. Slots 16..23 are in
+    // push_at_hi, at the end, so no field moves
     pub push_at: [[u32; 2]; SLOTS_STUB8 as usize],
     // stub 13: late-resumes since boot (the screen woke up, with AOD or without), counted on the UI thread by the
     // stub's hook on `bl 0x100C286C` (wfproc.rs wp2_wake); a type 5 face widget plays its first clip again on a change
@@ -275,6 +280,9 @@ pub struct StubRam {
     pub push_at_hi: [[u32; 2]; (SLOTS_MAX - SLOTS_STUB8) as usize],
     // stub 31: tick (ms | 1) of the last BLE disconnect alert, for 4-second debounce across the 3 hooks (ble.rs)
     pub disconn_tick: u32,
+    // stub 32: bumped after every write of a `.wgt` record (the stub's PUSH, the loader's save_widget). The Watch 3
+    // Pro keeps a card view alive across swipes to the face and back, so its card redraws on a change (update, 1 s)
+    pub widget_generation: u32,
 }
 
 pub const NO_FACE: u8 = 0xFF;
