@@ -42,6 +42,21 @@ GESTURE_LITERAL, STOCK_GESTURE = 0x10189144, 0x101FD85C
 # (docs/recon.md "Open animation")
 STUB_HEADER_V9 = struct.Struct("<4sIIIIIII5I5IIIIIIII")
 PUSH_JUMP_CALL, STOCK_JUMP = 0x101893EC, 0x101891F8
+# header version 10 adds the figOS face proc, the refusing proc and its view ids (firmwares/figos/wp2-stub)
+STUB_HEADER_V10 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIII")
+# header version 11 adds the AOD hook (figOS's always-on display): early-suspend's call of the stock AOD enter
+STUB_HEADER_V11 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIIII")
+AOD_CALL, STOCK_AOD_ENTER = 0x1005E13C, 0x100677C0
+FACE_VIEW = 0x10
+# the thread switch-out hook printks "Thread %p run time %d ms" for a thread of priority <= 14 that ran > 10 ms; it
+# runs in PendSV, where printk's mutex asserts and the kernel panics. An app thread busy for > 10 ms (figOS drawing)
+# reboots the watch. `bls` that skips the printk for short runs (docs/recon.md, "figOS firmware, stage 3")
+HOG_PRINT = 0x1004D722
+# the LCDC driver's RGB888 source format (0x1010A9D8: 0x20 RGB565, 0x08/0x80 ARGB8888, 0x01 RGB888) clears the
+# controller's R/B swap bit (+0x2C / +0x1C bit 4): RGB888 comes in as B, G, R bytes. `bic` -> `orr` there takes R, G, B
+# (figOS's frame); the stock never posts RGB888 (docs/recon.md, "figOS firmware, RGB888 frames")
+LCDC_RGB888_SWAP = (0x1010AA8A, 0x1010AA9A)
+VIEW_RECORD = struct.Struct("<IIIIHHHH")
 VIEW_TABLE, VIEW_TABLE_END = 0x100004B8, 0x100013E8
 # 0x101461AC and 0x10055458 hold the same values but bound neighbouring tables (docs/recon.md)
 VIEW_START_LITERALS = (0x1018BC24, 0x1018DF3C)
@@ -233,6 +248,32 @@ RES_VERSIONS = 0x101EAF18
 RES_E_ID, RES_E_EMPTY_VERSION = 14, 6
 
 
+def sdfs(files: dict[str, bytes]) -> bytes:
+    """An SDFS image (Actions SDK sdfs.h): a 32-byte header {"sdfs.bin", u32 count, u32 size, u32, u32 entry sum, u32},
+    then a 32-byte entry per file {name[12], u32 offset from the image start, u32 size, u32, u32, u32 data sum}, the data
+    512-aligned. The stock checks both sums at boot (0x100F5E44: words of the entries; words of each file's data, a
+    last partial word left out) and a failed one is the "upgrade again" screen (docs/recon.md, "figOS firmware, one
+    image"). Names up to 12 bytes; read as /NAND:E/<name> with sd_fopen."""
+    def words(b: bytes) -> int:
+        return sum(struct.unpack_from(f"<{len(b) // 4}I", b)) & 0xFFFFFFFF
+    at = -(-32 * (len(files) + 1) // 512) * 512
+    entries, data = b"", b""
+    for name, body in files.items():
+        if not 0 < len(name.encode()) <= 12:
+            raise ValueError(f"SDFS name {name!r}: 1..12 bytes")
+        entries += struct.pack("<12sIIIII", name.encode(), at + len(data), len(body), 0, 0, words(body))
+        data += body + bytes(-len(body) % 512)
+    head = bytes(at - 32 - len(entries))
+    size = at + len(data)
+    return struct.pack("<12sIIIII", b"sdfs.bin", len(files), size, 0, words(entries), 0) + entries + head + data
+
+
+def res_e_version(content: bytes) -> int:
+    """res_e's version for this content: the OTA writes res_e only when its version differs from the running app's table,
+    so every new content needs a new one (5 is the stock's, 6 the empty one's); app.bin's table gets the same."""
+    return 0x100 + zlib.crc32(content) % 0x7FFF0000
+
+
 def res_entry(app: bytes, file_id: int) -> int:
     for at in range(RES_VERSIONS, RES_VERSIONS + 5 * 8, 8):
         if app[at - APP_VBASE] == file_id:
@@ -320,14 +361,17 @@ def _swap_hook(out: bytearray, at: int, target: int) -> int:
 
 def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, reserve: bool = True,
           weak: int | None = None, label: str | None = None, drop_views: tuple[str, ...] = (),
-          keep_widgets: tuple[int, ...] | None = None, empty_res_e: bool = False, _verify: bool = True) -> bytes:
+          keep_widgets: tuple[int, ...] | None = None, empty_res_e: bool = False, quiet_hog: bool = False,
+          rgb888: bool = False, blob: tuple[int, bytes] | None = None, res_e_version: int | None = None, _verify: bool = True) -> bytes:
     """motor: stock vibrations at this many permille of their strength; reserve: the loader's heap reservation;
     weak: a fourth vibration level at this many permille; label: the firmware's name, "<version>-<label>" on the About page (add_label);
     drop_views: stock views (by name) whose entry in the stub's copy of the view table gets the stub's gone_view proc,
     which closes the view again at once (Cinder);
     keep_widgets: the only stock widgets (wgt_reg ids) cards may show, the other registry slots are cleared (the app
     widget WGT_ID stays); empty_res_e: app.bin expects res_e at RES_E_EMPTY_VERSION, the version `ota-image
-    --empty-res-e` gives the empty res_e (Cinder)."""
+    --empty-res-e` gives the empty res_e (Cinder); quiet_hog: no "run time" printk from the thread switch hook
+    (HOG_PRINT); rgb888: RGB888 frames in R, G, B byte order (LCDC_RGB888_SWAP); blob: (address, bytes) put on NOR at that address after everything else, read in place (figOS's
+    fonts); res_e_version: app.bin expects res_e at this version (res_e_version(), figOS's own res_e)."""
     if _verify and not hashlib.sha256(app).hexdigest().startswith(STOCK_SHA256_PREFIX):
         raise ValueError("not the stock JX402 1.0.0.73 app.bin (sha256 mismatch)")
     if stub is not None and not reserve:
@@ -346,17 +390,29 @@ def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, re
         size = max(size, (end - APP_VBASE - 0x200 + 3) & ~3)
     if drop_views and stub is None:
         raise ValueError("drop_views needs the stub (its copy of the view table and gone_view)")
+    if quiet_hog:
+        put(out, HOG_PRINT, b"\x0d\xd9", b"\x0d\xe0")  # bls -> b, past the printk
+    if rgb888:
+        for at in LCDC_RGB888_SWAP:
+            put(out, at, b"\x23\xf0\x10\x03", b"\x43\xf0\x10\x03")  # bic r3, r3, #0x10 -> orr
     if stub is not None:
         add_stub(out, stub, drop_views)
     if keep_widgets is not None:
         drop_widgets(out, keep_widgets)
-    if empty_res_e:
+    if empty_res_e or res_e_version:
         at = res_entry(out, RES_E_ID) + 4
         old = struct.unpack_from("<I", out, at - APP_VBASE)[0]
-        put(out, at, struct.pack("<I", old), struct.pack("<I", old & 0x80000000 | RES_E_EMPTY_VERSION))
+        version = res_e_version or RES_E_EMPTY_VERSION
+        put(out, at, struct.pack("<I", old), struct.pack("<I", old & 0x80000000 | version))
     out += bytes(-len(out) % 4)
     if label:
         add_label(out, app, label)
+    if blob:
+        at, data = blob
+        if at < APP_VBASE + len(out) or at % 4 or at + len(data) > APP_VBASE + NOR_APP_SIZE:
+            raise ValueError(f"blob at {at:#x}..{at + len(data):#x} does not fit between the app's end "
+                             f"{APP_VBASE + len(out):#x} and the partition's {APP_VBASE + NOR_APP_SIZE:#x}")
+        out += bytes(at - APP_VBASE - len(out)) + data + bytes(-len(data) % 4)
     # stock size stops before the appended ksdfs tail; appended code must be covered
     fix_acth(out, None if stub is not None or label else size)
     check_acth(out)
@@ -385,16 +441,18 @@ def view_entries(app: bytes) -> list[tuple[str, bytes]]:
 def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> None:
     version = struct.unpack_from("<I", stub, 4)[0]
     header = {2: STUB_HEADER_V2, 3: STUB_HEADER_V3, 4: STUB_HEADER_V4, 5: STUB_HEADER_V5,
-              6: STUB_HEADER_V6, 7: STUB_HEADER_V7, 8: STUB_HEADER_V8, 9: STUB_HEADER_V9}.get(version, STUB_HEADER)
+              6: STUB_HEADER_V6, 7: STUB_HEADER_V7, 8: STUB_HEADER_V8, 9: STUB_HEADER_V9,
+              10: STUB_HEADER_V10, 11: STUB_HEADER_V11}.get(version, STUB_HEADER)
     magic, version, boot, ble, view_proc, view_name, applist, widget, *rest = header.unpack_from(stub)
     guard = rest[:5]
-    types, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, gesture, push = \
-        (*rest[5:], *(0,) * 12)[:12]
+    types, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, gesture, push, face, \
+        refuse, refused, aod = (*rest[5:], *(0,) * 16)[:16]
     base = APP_VBASE + STUB_OFFSET
-    hooks = (ble, applist, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, push)
+    hooks = (ble, applist, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, push, face,
+             refuse, aod)
     code = (boot, view_proc) + tuple(p for p in hooks if p)
     code += tuple(guard)
-    if (magic != b"WP2S" or version not in (1, 2, 3, 4, 5, 6, 7, 8, 9) or not all(p & 1 for p in code)
+    if (magic != b"WP2S" or version not in range(1, 12) or not all(p & 1 for p in code)
             or not all(base <= p & ~1 < base + len(stub) for p in (*code, view_name))):
         raise ValueError("bad stub header")
     if gesture:
@@ -425,8 +483,20 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
     # a dropped view keeps its id and name; its proc is the stub's gone_view (no style desc), which closes it again
     out += b"".join(entry[:4] + struct.pack("<III", gone, 0, 0) + entry[16:] if name in drop_views else entry
                     for name, entry in entries)
+    refused_ids = set()
+    if refused:
+        if not base <= refused <= base + len(stub) - 16:
+            raise ValueError("bad stub refused list")
+        refused_ids = {v for v in struct.unpack_from("<8H", stub, refused - base) if v}
+    # figOS: the face's view takes the stub's face proc (no style desc), the refused views its refusing proc
+    for at in range(table - APP_VBASE, len(out), VIEW_RECORD.size):
+        rec = VIEW_RECORD.unpack_from(out, at)
+        if face and rec[4] == FACE_VIEW:
+            VIEW_RECORD.pack_into(out, at, view_name, face, 0, 0, *rec[4:])
+        elif rec[4] in refused_ids:
+            VIEW_RECORD.pack_into(out, at, rec[0], refuse, 0, 0, *rec[4:])
     for view_id in (VIEW_ID, *PAGE_VIEWS):
-        out += struct.pack("<IIIIHHHH", view_name, view_proc, 0, 0, view_id, 0x102, 466, 466)
+        out += VIEW_RECORD.pack(view_name, view_proc, 0, 0, view_id, 0x102, 466, 466)
     if len(out) - STUB_OFFSET > STUB_MAX:
         raise ValueError(f"stub and view table take {len(out) - STUB_OFFSET:#x} bytes; the limit is {STUB_MAX:#x}")
     for lit in VIEW_START_LITERALS:
@@ -458,6 +528,8 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
         put(out, GESTURE_LITERAL, struct.pack("<I", STOCK_GESTURE), struct.pack("<I", gesture))
     if push:
         put(out, PUSH_JUMP_CALL, thumb_bl(PUSH_JUMP_CALL, STOCK_JUMP), thumb_bl(PUSH_JUMP_CALL, push & ~1))
+    if aod:
+        put(out, AOD_CALL, thumb_bl(AOD_CALL, STOCK_AOD_ENTER), thumb_bl(AOD_CALL, aod & ~1))
     if emoji:
         put(out, EMOJI_OPEN_CALL, thumb_bl(EMOJI_OPEN_CALL, STOCK_FS_OPEN), thumb_bl(EMOJI_OPEN_CALL, emoji & ~1))
     if types:

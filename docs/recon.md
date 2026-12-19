@@ -1244,3 +1244,96 @@ is deleted.
 | Loader menu (FMC) | the menu and the app's frame are on one LVGL display: on a tap on a row the app starts, its frame (image, or the LVGL root it makes) stays hidden until `app::READY` (its first `show()` or its first wait for an event: ABI calls are synchronous, so an LVGL app's tree is built by then; at most 400 ms), then it slides in from x = W with radius circle + `clip_corner`, the menu container behind it at `(x − W) / 4` (`fw/wp2-loader/src/swipe.rs` `open`). A touch meanwhile is eaten and puts the frame home at once | high (emulator) |
 | Cinder list → view 240 | the stub's slide waits for `StubRam.open_ready`, which the loader sets once its first screen is up (the app's first frame, or the menu, the sheet or an error); the app's frame is in the view before it moves | high (emulator) |
 | Not checked | a real watch: two live views for the 200 ms (memory, the corner copy per step), the screen going off mid-slide (the slide is timed, so it lands at its end on the next tick; not run), stock views whose presenter fills in later than 48 ms (they slide in with what they had) | — |
+
+## figOS firmware, stage 1 (docs/specs/2026-12-19-figos-firmware-design.md)
+
+Emulator probes 2026-12-19 on the FMC `app-wp2.bin` (stub 15) with the view table copy edited by hand: the clock's
+record (view `0x10`) replaced by the stub's own (`wp2_view_proc`), so the loader stands where the face was. Tools:
+`harness.heap`, a contiguous walk of `ResFbHeap` blocks (`{next, size & 0xFFFFFF}` headers from `0x380A9340`, the walk
+ends at the end marker), capstone. Nothing of this is in a firmware yet.
+
+| Item | Value | Confidence |
+|---|---|---|
+| `ResFbHeap`, stock idle on the face | 6.46 MiB total, 2.07 MiB used (two 424 KiB RGB565 frames, 8×81 KiB, 193 KiB, small blocks), 4.39 MiB free in one block; after `harness.walk()` free stays 1.53 MiB (the view cache keeps ~2.9 MiB); lowest ever 1.36 MiB | high (emulator) |
+| Clock record | `0x102603C8` in the copy (stub 15 build): name `0x102193B9`, proc 0, presenter `0x1006E3F5` at `+8`, id `0x10`, `0x0102`, 466×466. A firmware that takes view 16 can fall back to the stock clock by calling that presenter | high (static); the fallback is not tried |
+| Clock entry points | `0x1005DAAC` enters the clock (`0x101AD140(prop 0x51, 0x10, 1)`; property `0x51` = 0 → the language view `0xA4` instead, first boot) and has 7 callers; `0x1005D89C` (8 callers) runs before every clock jump. Hooking callers is a losing game: taking the view id catches them all | high (static) |
+| Boot into our view | with a loader installed the boot ends in view 16 = the loader (`view_stack: jump 16 -> 16`); the "Paired" popup's close (`launcher ui_enter clock view`), a long press and the charge popup all keep it | high (emulator) |
+| Boot without a loader | the stub refuses view 16, the boot splash (view 42) stays on screen; no fault, no way out without the fallback above | high (emulator) |
+| Button, swipe right | at view-stack depth 1 the launcher sends both to the app list (`jump 16 -> 18`). While an app runs the loader already takes `0x04000001` and `…0071` (`map_key`), so neither leaves | high (emulator) |
+| Swipe down / up | open the control centre (view 1) and the notification list (view 22) as view-cache neighbours of the clock, no view-stack jump, also over a running app | high (emulator) |
+| Gesture lock | `0x1018EE14()` takes it (a `u8` counter at `+1` of the gesture struct; the first lock cancels a drag in progress), `0x1018EEA4()` releases (`gesture lock cnt already 0` on underflow). Stock msgboxes take it while open. With one lock held, swipes in all directions over view 16 open nothing; the app keeps running | high (emulator) |
+| View-cache neighbours | `view_cache: init 16` creates views 22, 1, 208, 209, 210, 211 (notifications, control centre, widget cards) right after view 16, whoever serves 16; they took ~3.2 MiB (4.74 MiB free without them, 1.48 MiB with them, the app running). Refusing them in the firmware's view table (a proc that returns `REFUSE` at PRELOAD) is the next thing to try | high (emulator); the refusal is not tried |
+| Direct display in view 16 | `direct-cube` (full 466×466 RGB565 frames, `api.display()`): **55–56 fps** in the emulator (`[composer] post fps`), the same after a blank and wake; no fault, one boot. Hardware fps is not measured | high (emulator) |
+
+## figOS firmware, stage 3
+
+| What | Finding | Confidence |
+|---|---|---|
+| Thread run-time printk | the switch-out hook `0x1004D6E8` adds a thread's run time and, for priority ≤ 14 (`ldrsb [thread, #0xE]`) and a run > 10 ms, `printk("Thread %p %-10s run time %d ms")`. It runs in PendSV: printk takes a mutex, `mutex.c:101` asserts (`!arch_is_in_isr()`) and the kernel panics. An app at `APP_PRIO` 14 that computes > 10 ms between blocking calls reboots the watch. `bls` at `0x1004D722` → `b` skips only the printk (`firmware.patch(quiet_hog=True)`) | high (emulator) |
+| Refusing neighbours | a proc that returns `REFUSE` (-2) at PRELOAD for views 1 and 22: `view 22 preload failed`, no retry, no fault; the face works | high (emulator) |
+| Fault catch | MemManage `CFSR 0x82` / `MMFAR 0x138` from a NULL `calloc` in figOS; the stock fault handler then logs from the exception and asserts the same way. Breakpoints on the VTOR (`0x2FFB4A00`) fault vectors and the stacked PC at `PSP+24` name the faulting code | high |
+| Memory with figOS | ResFbHeap free with figOS running: 1.05 MiB (the memory service's floor); `S.pkg` image 1.17 MB, arena ≥ 2.5 MiB, the direct display's two frames 868 KB | high (emulator) |
+
+## figOS firmware, stage 4
+
+The shell draws into view 16's own surface, not into the loader's two frames: −848 KB of ResFbHeap, one copy less.
+Addresses for JX402 `1.0.0.73` (`wp2-core::stock`, `fw/wp2-loader/src/display.rs` `surface`).
+
+| What | Finding | Confidence |
+|---|---|---|
+| Surface functions | `surface_begin_frame` `0x101D7AE4`, `surface_begin_draw` `0x101D7BB0` (flags 3 = first + last, `&graphic_buffer*` out), `surface_end_draw` `0x101D7BB4` (surface, inclusive i16 x1,y1,x2,y2), `surface_end_frame` `0x101D7B9C`; `end_draw` posts the buffer to the display composer | high (emulator) |
+| Surface layout | +0 w u16, +2 h, +4 pixel format, +8 dirty area i16×4 (empty = `{w, h, 0, 0}`), +0x10 two `graphic_buffer*`, +0x18 u8 count, +0x19 u8 draw index, +0x1B flags (bit 2 in frame), +0x1C frame sem, +0x38 posts in flight, +0x3C post sem, +0x54 callbacks; `graphic_buffer` +4 stride u16, +6 bpp, +0xC pixels | high |
+| Swap copy | `begin_frame` copies the dirty area front → back unless the dirty area is empty; the shell clears it before each frame, figOS copies its own damage | high |
+| LVGL off the surface | `view_pause_draw(view_ctx)` `0x1018E738`, `view_resume_draw(view_ctx, full)` `0x1018E784` (GUI ops table `*(0x38043A78)[type]` +8/+0xC); `view_ctx` = layout data − 0x1C, the surface is data[1]. The stock resumes drawing right after a view gets focus: the loader pauses again on FOCUS | high |
+| Crown | a KNOB event callback on an object makes it the display's knob object; the stock reselects it at the first turn (`knob_obj*`). A sourceless full-size `lv_img` with the input callbacks takes touch and crown | high |
+| Memory and fps | ResFbHeap with figOS running: loader 72 KB, image 1146 KB, arena 3476 KB (was 2628 KB), view surface 2 × 424 KB, 1.05 MiB free. 11-12 composer posts a second on the idle face in the emulator | high (emulator) || Fonts on NOR | the figOS firmware puts `target/figos-fonts.bin` (shell/build.rs: `figOSfnt`, size, FNV-1a, the fonts 4-aligned) at `0x10270000`, after app.bin and its stub, inside the ACTH size; it is read in place (XIP) like the stub's code. 21 of 38 instances plus Monaspace, 866 KB of the 876 KiB there; S.pkg's image 1146 → 621 KB, ResFbHeap free with figOS running 1.05 → 1.47 MiB (the arena stays at its 3.5 MiB maximum). The image refuses a firmware whose header does not match (`-2`) | high (emulator) |
+| Frame time | single core: figOS draws, then sends, one after the other (on its board the send runs on the second core with DMA). A full frame (189k px damaged) in the emulator: drawing 15-27 ms, figOS's RGB888 → RGB565 conversion 15.5 ms, clearing its frame 2 ms, the copy into the surface 5.5 ms; 19-20 fps. newlib-nano's byte-wise memset/memcpy cost 18 + 10 ms of that (full newlib instead), -Os → -O2 another 10 %. The fmctools/figOS `wp2` patch (`board_lcd_row`) converts rows straight into the surface, native RGB565: the copy goes, 19.8 → 21.8 fps on swipes. Tried, no gain: gfx.c's by-column conversion (variant 2), an unrolled copy, -O3 (+100 KB). Left: drawing ~20 ms and conversion ~15 ms, figOS's own; the Display Engine could convert, but the emulator does not model it. The emulator counts instructions (icount shift 3), not memory stalls: the watch's rate is unknown | high (emulator) |
+
+## figOS firmware, RGB888 frames
+
+figOS's own RGB888 frame goes to the panel as is: the LCDC converts it, figOS no longer does (the shell's
+`board_lcd_frame`, the loader's `PresentRgb`, `surface::post_rgb`). Addresses for JX402 `1.0.0.73`.
+
+| What | Finding | Confidence |
+|---|---|---|
+| LCDC source formats | `0x1010A9D8` (the LCDC driver, before a transfer) maps the buffer's pixel format: `0x20` RGB565 (2 B), `0x08`/`0x80` ARGB8888 (4 B, field 3), `0x01` RGB888 (3 B, field 2, `0x2000000` in `+0x2C` for the QSPI panel, `+0x1C` for the other mode). It always clears bit 4 there; the emulator models bit 4 as the R/B swap and reads RGB888 as B, G, R bytes | high (static), medium for bit 4 on hardware |
+| R, G, B order | `firmware.patch(rgb888=True)`: `bic r3, #0x10` → `orr` at `0x1010AA8A` and `0x1010AA9A` (the RGB888 case only), so figOS's R, G, B bytes show right. The emulator shows the right colours; on the watch red and blue would be swapped if bit 4 means something else there | high (emulator) |
+| Post | for one post the graphic buffer `begin_draw` hands out gets stride 466, bpp 24, format 1 and figOS's pixels, the surface format 1; `end_draw` with the damaged area. The stock fields come back in the next UI tick once `+0x38` (posts in flight) is 0, before LVGL or a popup draws there. A stock popup over figOS still shows (emulator) | high (emulator) |
+| Area | only the damaged rectangle is posted; whether the composer sends just that area was not checked, so figOS's retained frames (Orbit's moving parts) are off on this path | medium |
+| Frame time | 21.8 → 28 fps on swipes (emulator): conversion (15.5 ms) and the copy are gone, the clear is 1.3 ms; drawing ~23 ms and figOS's loop ~11 ms are left. The dither is gone (the LCDC truncates to RGB565) | high (emulator) |
+
+## figOS firmware, AOD
+
+| Finding | Detail | Confidence |
+|---|---|---|
+| Setting | ux2sys `0x6E` (AOD on now) has a getter only (`0x100E2110`; setting it asserts in `ux2sys_set`, a NULL handler): it is off when `0x61` is set; mode `0x6D` 1 = scheduled, on between `0x6F` and `0x70` (minutes; start = end: all day), 2 = on when `0x100E2ED8` says so. The AOD settings view sets the mode with `ux2sys_set(0x6D, mode % 3)` (`0x100B7A88`) | high (static + emulator log `aod onoff get`) |
+| AOD enter `0x100677C0` | clears a painted flag, opens msgbox `0x113` (its view draws through VG-Lite: the emulator stops on `0x40070504`), sets the launcher's `0x380192C0 + 0x1D` bit 0, calls `0x100F0A80(1)`, waits up to 2 s for the paint | high (static) |
+| `0x100F0A80(on)` | the panel's mode at early-suspend: 1 keeps it lit (AOD, `0x100F0860`), 0 blanks it (`0x100F09F0`); the non-AOD branch and AOD exit call it with 0 | high (static + emulator) |
+| AOD exit `0x10067828` | only with the launcher bit: clears it, `0x100F0A80(0)`, closes msgbox `0x113` (not open in figOS's AOD: no error) | high (emulator) |
+| figOS | stub header 11 `aod` replaces `bl 0x100677C0` at `0x1005E13C`: figOS on top (view 16) → the launcher bit and `0x100F0A80(1)`, no overlay; any other view → `0x100F0A80(0)`. The figOS stub's face proc reads `0x6E` at SUSPEND (`0x82`) and, when on, sets StubRam `aod` and keeps SUSPEND from the loader (which would pause the display); `wp2_wake` and WAKE clear it. figOS (fork `board_ambient`) locks and draws its ambient face (the face's time and date at 60 %, black around) once a minute | high (emulator: early-suspend → S1 with the panel lit, figOS locked, the ambient face, a press wakes it, no fault) |
+| Not checked | the watch: the panel's AOD brightness, battery, S2/S3 with the panel lit (the emulator stops there; a charger's wake lock held it in S1), the minute update over time | — |
+
+## figOS firmware, DVFS
+
+| Finding | Detail | Confidence |
+|---|---|---|
+| Level table | 5 levels in RAM (`0x38002654`, 14-byte entries, state `0x3802A24C`): 20 = CPU 64 MHz / 1000 mV, 30 and 40 = 86 MHz, 50 = 96 MHz, 60 = 128 MHz / 1200 mV (also DSP/GPU/DE 171, JPEG 256). 60 is the top | high (emulator, runtime read) |
+| Calls | `soc_dvfs_set_level(level, user)` `0x10121D90`, `soc_dvfs_unset_level` `0x10121DB8`; both refuse while "dvfs locked" (byte behind their literal); the request `0x10121B9C` logs `level %d, is_set %d %s` | high (static + log) |
+| Stock use | boot holds 60 ("init"), the launcher sets 30 and unsets 60: the face runs at 86 MHz, idle drops to 64 | high (emulator log) |
+| figOS | `platform/board.c` `boost`: level 60 "figos" from start and on RESUME, unset on PAUSE (screen sleep, a stock popup). The emulator counts instructions, so its fps does not change; on the watch drawing runs up to 1.5x faster | high (emulator log), watch unmeasured |
+
+## figOS firmware, one image
+
+The figOS firmware carries its App Loader and figOS in res_e (`firmware.toml` `res_e`), so one image from FMC is
+the whole thing. Static (the stock app.bin, the Actions SDK's `bootloader/subsys/sdfs`, Apache-2.0), then the
+emulator's full OTA.
+
+| What | Finding | Confidence |
+|---|---|---|
+| SDFS API | `sd_fopen(path)` `0x100F59A8` (`"sdfs:stor_id=%d, p=%d"`), `sd_fread(file, buf, len)` `0x100F5B90`, `sd_fclose` `0x101BB9BC`, `sd_fsize(path)` `0x101BBA92`; `sd_file` {start, size, readptr, u8 storage, u8 part} from a 24-entry pool (`0x100F5960`). `/NAND:E/<name>`: storage NAND, partition E (res_e), the name after `:E/` | high |
+| SDFS layout | header {`"sdfs.bin"` name[12], u32 count, u32 size, u32, u32 entry sum, u32}, then 32-byte entries {name[12], u32 offset from the image start, u32 size, u32, u32, u32 data sum} | high |
+| Boot check | `0x100F5E44` (`"%s check ok/fail"`, `"dir check fail:0x%x!=0x%x"`): the word sum (`0x101BB96A`) of every entry against header `+0x18`, and of every file's data (read in 0x800 chunks, a last partial word left out) against its entry `+0x1C`. A failure sets `res_chk`: the "upgrade again" screen | high (static) |
+| res_e version | the OTA writes res_e only when its version differs from the running app's table (Cinder, above), so figOS's res_e gets a version from its content (`firmware.res_e_version`) and its app.bin's table the same | high (static) |
+| OTA chunks | the resource installer decodes each `LZMA` chunk with a 64 KiB input buffer: a res_e of one 2 MiB chunk (450 KB packed) fails (`XzDecode error! in_bufsize 0x10000 < 0x6dd1c`, `failed to write file res_e.bin`), the OTA resets and the watch keeps its firmware. The stock's resources are 32 KiB chunks (largest packed `0x7FB4`); TEMP.bin is 2 MiB chunks | high (emulator OTA) |
+| Install | the figOS stub, at the face's PRELOAD before the loader view loads the loader: `/NAND:E/L.pkg` and `/NAND:E/S.pkg` whose 64-byte package header (with its body CRC) differs from the installed one are copied to the slot's `.tmp`, then renamed over the package | emulator |
+
