@@ -121,7 +121,7 @@ impl Display<'_> {
 
 impl Display<'_> {
     /// The figOS shell only: posts `area` (x0, y0, x1, y1, inclusive) of a 466 × 466 RGB888 frame at `rgb` (R, G, B
-    /// bytes, a firmware built with `rgb888`) as is. `Ok(false)`: the last one is still on its way, try again. The
+    /// bytes) as is. `Ok(false)`: the last one is still on its way, try again. The
     /// pixels stay the loader's to read until [`Display::rgb_busy`] says false.
     pub fn present_rgb(&mut self, rgb: *const u8, area: [i16; 4]) -> Result<bool, DisplayError> {
         let mut tail = [0u8; 12];
