@@ -238,8 +238,12 @@ UBaseType_t uxQueueMessagesWaiting(QueueHandle_t q) { return (UBaseType_t)q->n; 
 // Runs the tasks until none is left. Called once, from the app's entry, after the first task was created.
 void wp2_rtos_run(void)
 {
+    int64_t slept = 0;
     for (;;) {
-        wp2_input_poll(0);
+        // ponytail: figOS drawing nonstop starved the stock's lower-priority threads: the BLE link dropped within
+        // seconds and an OTA began only with the screen off. 3 ms asleep every 30 ms (~10 % of the frame rate)
+        int64_t t = esp_timer_get_time();
+        if (t - slept > 30000) { wp2_input_poll(3); slept = t; } else wp2_input_poll(0);
         int64_t now = esp_timer_get_time(), next = -1;
         struct host_task *pick = NULL;
         int alive = 0;
@@ -257,6 +261,7 @@ void wp2_rtos_run(void)
         if (!pick) {
             // nothing can run: sleep until an input event or the next wake-up
             wp2_input_poll(next < 0 ? 1000 : (uint32_t)((next - now + 999) / 1000));
+            slept = esp_timer_get_time();
             continue;
         }
         cur = pick;

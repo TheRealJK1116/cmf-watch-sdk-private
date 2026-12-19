@@ -3,6 +3,7 @@
 // as absent.
 #include <stdio.h>
 #include <stdlib.h>
+#include "esp_log.h"
 #include <string.h>
 #include <time.h>
 
@@ -38,16 +39,32 @@ static void boost(bool on)
 static struct {
     bool down, up_pending;          // a release figOS has not seen pressed yet still reads as pressed once
     int x, y;
-    int knob;
+    int x0, y0;                     // the down point
+    bool drag;                      // the finger left TAP_ZONE: points pass as they come
+    int knob, crown;                // detents for figOS; crown steps not yet a detent
     uint32_t button_until;          // the button press reads as held until then (the loader sends presses, not holds)
     bool paused;
 } in;
 
 #define BUTTON_HOLD_MS 120
+#define KNOB_DIV 3
+// ponytail: the CST820 drifts 10-20 px under a resting finger and on lift; figOS's slop is 16 px, so a tap read as a
+// small scroll. Till the finger leaves this zone figOS sees the down point. A drag starts with a TAP_ZONE jump.
+#define TAP_ZONE 24
+
+static void touch_at(int x, int y)
+{
+    int dx = x - in.x0, dy = y - in.y0;
+    if (!in.drag && dx * dx + dy * dy > TAP_ZONE * TAP_ZONE) in.drag = true;
+    in.x = in.drag ? x : in.x0;
+    in.y = in.drag ? y : in.y0;
+}
 
 void wp2_input_poll(uint32_t timeout_ms)
 {
     struct wp2_event ev;
+    extern uint32_t vib_until;                  // stubs.c fig_sfx
+    if (vib_until && (int32_t)(wp2_millis() - vib_until) >= 0) { vib_until = 0; wp2_vibrate(0); }
     // ponytail: paused (a stock popup on top, the screen off) every figOS task waits here till RESUME; a figOS
     // timer due meanwhile runs late. Drawing on into a dropped frame took the CPU from the stock popup.
     for (;;) {
@@ -55,19 +72,22 @@ void wp2_input_poll(uint32_t timeout_ms)
         timeout_ms = 0;
         switch (ev.kind) {
         case WP2_TOUCH_DOWN:
+            in.x0 = ev.x;
+            in.y0 = ev.y;
+            in.drag = false;
+            /* fallthrough */
         case WP2_TOUCH_MOVE:
             in.down = true;
             in.up_pending = false;
-            in.x = ev.x;
-            in.y = ev.y;
+            touch_at(ev.x, ev.y);
             break;
         case WP2_TOUCH_UP:
-            in.x = ev.x;
-            in.y = ev.y;
+            touch_at(ev.x, ev.y);
             in.up_pending = in.down;
             in.down = false;
             break;
-        case WP2_CROWN: in.knob += ev.delta; break;
+        // ponytail: the crown sends several steps a notch; KNOB_DIV of them make one figOS detent (watch-tuned guess)
+        case WP2_CROWN: in.crown += ev.delta; in.knob += in.crown / KNOB_DIV; in.crown %= KNOB_DIV; break;
         case WP2_BUTTON: in.button_until = wp2_millis() + BUTTON_HOLD_MS; break;
         case WP2_PAUSE: in.paused = true; boost(false); break;
         // the stock drew over the panel meanwhile (or LVGL refreshed the view): every pixel again, nothing kept
@@ -229,15 +249,47 @@ float audio_level(void) { return -1; }
 bool audio_speaking(void) { return false; }
 void audio_tone(void) {}
 
-// ----- settings and secrets: in memory for now (stage 3 keeps them in the app's storage) -----
+// ----- settings: in memory, kept in the app's stored blob (wp2_save, 4 KB: "key\0value\0" pairs) -----
 #define NKV 64
 static struct { char k[32], v[64]; } kv[NKV];
-bool settings_init(void) { return true; }
+static void kv_load(void)
+{
+    static bool loaded;
+    if (loaded) return;
+    loaded = true;
+    static char b[4096];
+    int n = wp2_load(b, sizeof b);
+    for (int o = 0, i = 0; o < n && i < NKV; i++) {
+        const char *k = b + o, *v = memchr(k, 0, n - o);
+        if (!v || ++v >= b + n) break;
+        const char *e = memchr(v, 0, b + n - v);
+        if (!e) break;
+        snprintf(kv[i].k, sizeof kv[i].k, "%s", k);
+        snprintf(kv[i].v, sizeof kv[i].v, "%s", v);
+        o = (int)(e + 1 - b);
+    }
+}
+static void kv_save(void)
+{
+    static char b[4096];
+    int o = 0;
+    for (int i = 0; i < NKV; i++) {
+        if (!kv[i].k[0]) continue;
+        int kl = (int)strlen(kv[i].k) + 1, vl = (int)strlen(kv[i].v) + 1;
+        if (o + kl + vl > (int)sizeof b) break;
+        memcpy(b + o, kv[i].k, kl); memcpy(b + o + kl, kv[i].v, vl);
+        o += kl + vl;
+    }
+    int rc = wp2_save(b, o);
+    if (rc < 0) ESP_LOGW("settings", "save: %d", rc);
+}
+bool settings_init(void) { kv_load(); return true; }
 const char *settings_failure(void) { return ""; }
 void settings_namespace(const char *ns) { (void)ns; }
 void settings_close(void) {}
 bool settings_get(const char *key, char *out, size_t n)
 {
+    kv_load();
     for (int i = 0; i < NKV; i++)
         if (kv[i].k[0] && !strcmp(kv[i].k, key)) { snprintf(out, n, "%s", kv[i].v); return out[0] != 0; }
     if (n) out[0] = 0;
@@ -245,14 +297,17 @@ bool settings_get(const char *key, char *out, size_t n)
 }
 bool settings_set(const char *key, const char *value)
 {
+    kv_load();
     int f = -1;
     for (int i = 0; i < NKV; i++) {
         if (kv[i].k[0] && !strcmp(kv[i].k, key)) { f = i; break; }
         if (!kv[i].k[0] && f < 0) f = i;
     }
     if (f < 0) return false;
+    if (kv[f].k[0] && !strcmp(kv[f].v, value ? value : "")) return true;   // unchanged: no NAND write
     snprintf(kv[f].k, sizeof kv[f].k, "%s", key);
     snprintf(kv[f].v, sizeof kv[f].v, "%s", value ? value : "");
+    kv_save();
     return true;
 }
 bool settings_get_in(const char *ns, const char *key, char *out, size_t n)
@@ -269,7 +324,9 @@ bool settings_set_in(const char *ns, const char *key, const char *value)
 }
 bool settings_erase_apps(void)
 {
+    kv_load();
     for (int i = 0; i < NKV; i++) if (!strncmp(kv[i].k, "a.", 2)) kv[i].k[0] = kv[i].v[0] = 0;
+    kv_save();
     return true;
 }
 int settings_keys(void (*each)(const char *key, void *ctx), void *ctx)
@@ -281,7 +338,9 @@ int settings_keys(void (*each)(const char *key, void *ctx), void *ctx)
 bool settings_erase_namespace(const char *ns)
 {
     size_t l = strlen(ns);
+    kv_load();
     for (int i = 0; i < NKV; i++) if (!strncmp(kv[i].k, ns, l) && kv[i].k[l] == '/') kv[i].k[0] = kv[i].v[0] = 0;
+    kv_save();
     return true;
 }
 int settings_count_namespace(const char *ns)

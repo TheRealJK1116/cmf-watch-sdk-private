@@ -33,3 +33,6 @@ void *wp2_arena(size_t *bytes);
 void wp2_keep_screen_on(bool on);
 // the screen sleeps into the always-on display figOS draws (the AOD setting on, figOS on top)
 bool wp2_ambient(void);
+// the app's stored blob (Api::load/save): its length (0: none), < 0 an error; save replaces it
+int wp2_load(char *buf, int n);
+int wp2_save(const char *data, int n);

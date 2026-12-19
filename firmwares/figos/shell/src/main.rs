@@ -150,6 +150,16 @@ extern "C" fn wp2_ambient() -> bool {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn wp2_load(buf: *mut u8, n: i32) -> i32 {
+    api().load(unsafe { core::slice::from_raw_parts_mut(buf, n as usize) })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_save(data: *const u8, n: i32) -> i32 {
+    api().save(unsafe { core::slice::from_raw_parts(data, n as usize) })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn wp2_frame() -> *mut u16 {
     unsafe {
         let frames = &mut *core::ptr::addr_of_mut!(FRAME);
