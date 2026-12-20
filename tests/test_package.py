@@ -253,3 +253,16 @@ class ModelByteTest(unittest.TestCase):
         bad[package.MODEL_OFFSET] = 9
         with self.assertRaisesRegex(ValueError, "reserved"):
             package.parse(bytes(bad))
+
+
+class WasmPackageTest(unittest.TestCase):
+    def test_round_trip_named_by_manifest(self):
+        from tests.test_install import WASM
+        pkg = package.parse(package.pack_wasm(WASM, version=4))
+        self.assertEqual((pkg.kind, pkg.name, pkg.version, pkg.image, pkg.relocs), (package.KIND_WASM, "tally", 4, WASM, ()))
+
+    def test_refused_without_manifest(self):
+        with self.assertRaisesRegex(ValueError, "not a WebAssembly"):
+            package.pack_wasm(b"\x7fELF" + bytes(60))
+        with self.assertRaisesRegex(ValueError, "no figos_app"):
+            package.pack_wasm(b"\0asm\1\0\0\0")

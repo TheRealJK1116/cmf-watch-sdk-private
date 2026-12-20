@@ -12,6 +12,8 @@ SLOTS = 16  # stub 8; a stub before it takes 0..7 (`slots`)
 SLOTS_OLD = 8
 LOADER_SLOT = 0xFF
 STUB_SLOT = 0xFE  # INFO for it: the stub's version (docs/abi-1.4.md, "Stub version")
+SHELL_SLOT = 0xFC  # figOS, S.pkg: INFO of it says whether the watch runs figOS
+WASM_SLOT = 0xFB  # a figOS app on its way in (package.KIND_WASM, docs/figos-apps.md)
 INFO, BEGIN, DATA, END, DELETE = 0x90A0, 0x90A1, 0x90A2, 0x90A3, 0x90A4
 # the stub's model byte (StubVersion reply byte 6; a Watch Pro 2 stub sends none) and its DATA opcode: the Watch 3
 # Pro's stock firmware handles 0x90A2 itself (Do Not Disturb sync), so its stub takes DATA on 0x90A9
@@ -113,6 +115,15 @@ async def listing(s, count: int | None = None) -> dict[int, Header]:
     return found
 
 
+async def runs_figos(s) -> bool:
+    """A figOS firmware's stub answers INFO of the shell's slot (S.pkg); every other stub refuses that slot."""
+    try:
+        shell = await info(s, SHELL_SLOT)
+    except ValueError:
+        return False
+    return shell is not None and shell.kind == package.KIND_SHELL
+
+
 async def install(s, data: bytes, slot: int | None = None) -> int:
     pkg = package.parse(data)
     if pkg.kind == package.KIND_LOADER and slot not in (None, LOADER_SLOT):
@@ -120,6 +131,14 @@ async def install(s, data: bytes, slot: int | None = None) -> int:
     if pkg.kind != package.KIND_LOADER and slot == LOADER_SLOT:
         raise ValueError("slot L takes only the loader package")
     st = await stub(s)
+    figos = await runs_figos(s)
+    if pkg.kind == package.KIND_WASM:
+        if not figos:
+            raise ValueError(f"{pkg.name} is a figOS app; the watch doesn't run figOS")
+        await upload(s, WASM_SLOT, data, st.data_opcode)
+        return WASM_SLOT
+    if figos:
+        raise ValueError(f"the watch runs figOS: it takes figOS apps only, not {pkg.name}")
     if pkg.kind == package.KIND_LOADER and pkg.model != MODEL_NAMES[st.model]:
         raise ValueError(f"this is a {pkg.model} loader; the watch is a {MODEL_NAMES[st.model]}")
     if pkg.kind == package.KIND_APP and MODEL_NAMES[st.model] not in (runs := package.models(pkg.image)):

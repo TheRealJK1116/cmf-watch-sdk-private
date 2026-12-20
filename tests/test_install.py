@@ -27,11 +27,18 @@ class FakeSession:
         self.calls.append((c2, payload))
         if c2 == install.INFO and payload[0] == install.STUB_SLOT:
             return b"\0" + struct.pack("<IB", self.stub, 3) + (bytes([self.model]) if self.model else b"")
+        if c2 == install.INFO and payload[0] == install.SHELL_SLOT and payload[0] not in self.slots:
+            return bytes([install.Status.BAD_REQUEST])  # a stub that isn't figOS's
         if c2 == install.INFO:
             return b"\0" + self.slots.get(payload[0], b"")
         if c2 in install.DATA_OPCODES.values():
             return b"\0" + struct.pack("<I", struct.unpack_from("<I", payload)[0] + len(payload) - 4)
         return b"\0"
+
+
+# a figOS app module: the header, then its manifest section (FIG_APP in figOS's tools/wasm/figos_app.h)
+_MANIFEST = b"\x09figos_app" + b"abi=1\nid=tally\nname=Tally\nseed=9BC2E5\nicon=add\n"
+WASM = b"\0asm\1\0\0\0" + b"\0" + bytes([len(_MANIFEST)]) + _MANIFEST
 
 
 def sample(name="hello", kind=package.KIND_APP, model="wp2"):
@@ -66,6 +73,19 @@ class InstallFlowTest(unittest.IsolatedAsyncioTestCase):
             await install.install(old, big)
         self.assertNotIn(install.BEGIN, [c for c, _ in old.calls])
         self.assertEqual(await install.install(FakeSession(stub=11), big), install.LOADER_SLOT)
+
+    async def test_figos_apps_only_on_figos(self):
+        app = package.pack_wasm(WASM)
+        shell = package.pack(bytes(64), name="figOS", version=1, kind=package.KIND_SHELL)[:64]
+        figos = FakeSession({install.SHELL_SLOT: shell})
+        self.assertEqual(await install.install(figos, app), install.WASM_SLOT)
+        self.assertEqual(struct.unpack_from("<B", [p for c, p in figos.calls if c == install.BEGIN][0])[0],
+                         install.WASM_SLOT)
+        for s, data, why in ((FakeSession(), app, "doesn't run figOS"),
+                             (FakeSession({install.SHELL_SLOT: shell}), sample(), "figOS apps only")):
+            with self.assertRaisesRegex(ValueError, why):
+                await install.install(s, data)
+            self.assertNotIn(install.BEGIN, [c for c, _ in s.calls])
 
     async def test_loader_goes_to_loader_slot(self):
         self.assertEqual(await install.install(FakeSession(), sample("l", package.KIND_LOADER)), 0xFF)
