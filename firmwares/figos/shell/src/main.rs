@@ -1,5 +1,5 @@
-//! The figOS image's entry: opens the direct display and the memory arena, then runs figOS (platform/, C) on its
-//! coroutine scheduler. The `wp2_*` functions are the loader's services as platform/wp2.h declares them.
+//! The figOS image's entry: opens the direct display and the memory arena, then runs figOS (third_party/figOS with its board layer boards/wp2, C) on its
+//! coroutine scheduler. The `wp2_*` functions are the loader's services as third_party/figOS/boards/wp2/wp2.h declares them.
 #![no_std]
 #![no_main]
 

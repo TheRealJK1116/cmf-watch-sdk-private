@@ -1320,7 +1320,7 @@ figOS's own RGB888 frame goes to the panel as is: the LCDC converts it, figOS no
 | Level table | 5 levels in RAM (`0x38002654`, 14-byte entries, state `0x3802A24C`): 20 = CPU 64 MHz / 1000 mV, 30 and 40 = 86 MHz, 50 = 96 MHz, 60 = 128 MHz / 1200 mV (also DSP/GPU/DE 171, JPEG 256). 60 is the top | high (emulator, runtime read) |
 | Calls | `soc_dvfs_set_level(level, user)` `0x10121D90`, `soc_dvfs_unset_level` `0x10121DB8`; both refuse while "dvfs locked" (byte behind their literal); the request `0x10121B9C` logs `level %d, is_set %d %s` | high (static + log) |
 | Stock use | boot holds 60 ("init"), the launcher sets 30 and unsets 60: the face runs at 86 MHz, idle drops to 64 | high (emulator log) |
-| figOS | `platform/board.c` `boost`: level 60 "figos" from start and on RESUME, unset on PAUSE (screen sleep, a stock popup). The emulator counts instructions, so its fps does not change; on the watch drawing runs up to 1.5x faster | high (emulator log), watch unmeasured |
+| figOS | figOS fork `boards/wp2/board.c` `boost`: level 60 "figos" from start and on RESUME, unset on PAUSE (screen sleep, a stock popup). The emulator counts instructions, so its fps does not change; on the watch drawing runs up to 1.5x faster | high (emulator log), watch unmeasured |
 
 ## figOS firmware, one image
 

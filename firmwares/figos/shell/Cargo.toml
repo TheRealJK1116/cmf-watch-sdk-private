@@ -1,4 +1,4 @@
-# The figOS image: figOS (third_party/figOS) and its platform layer (platform/, C) behind the loader's app entry
+# The figOS image: figOS (third_party/figOS) and its board layer (third_party/figOS/boards/wp2, C) behind the loader's app entry
 # (src/main.rs). Its own workspace: it links C and newlib, which nothing else in the SDK does.
 [package]
 name = "figos-shell"

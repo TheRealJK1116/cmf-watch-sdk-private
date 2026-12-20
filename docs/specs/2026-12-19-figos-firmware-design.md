@@ -68,7 +68,7 @@ stock app.bin (Zephyr, BLE, drivers, view manager, OTA)
 - **The loader's services are reused**, not the loader menu: its thread model, input queue, `present` / damage
   flush, `get_time`, `get_battery`, `screen_on`, motor, storage, the memory service (`docs/abi-1.4.md`). The stub
   starts figOS in a full-screen view at boot the way it starts an app from a Cinder row (`StubRam.launch`).
-- **Platform layer** (`firmwares/figos/platform/`, our code, MIT): implements what `tools/host/src/board_host.c`
+- **Platform layer** (the fmctools/figOS fork, `boards/wp2/`; moved there from `firmwares/figos/shell/platform/`): implements what `tools/host/src/board_host.c`
   and `rtos.c` implement for the simulator, against the watch:
   - display: figOS draws RGB565 straight into the stock frame buffer, one frame instead of two RGB888, and flushes
     its damage rectangles (figOS already draws only what changed);
@@ -110,7 +110,7 @@ stock app.bin (Zephyr, BLE, drivers, view manager, OTA)
    later.
 4. **Fonts** (stage 4): on NOR after `app.bin` (`firmware.toml` `blob`, read in place, docs/recon.md "figOS firmware,
    stage 4"); 21 of 38 instances plus Monaspace fit in the partition's tail, the rest are aliases
-   (`platform/Makefile` `FONT_ALIASES`). Every instance back would need the res partitions or reading on demand.
+   (`boards/wp2/Makefile` `FONT_ALIASES`). Every instance back would need the res partitions or reading on demand.
 5. **Toolchain.** C for Cortex-M33 in the build and in CI (`gcc-arm-embedded` from nix), linked as a
    position-dependent image at a heap address the stub chooses, or position-independent.
 
@@ -122,7 +122,7 @@ Each stage ends with an e2e test on the emulator; nothing is written to a watch 
 1. **Recon** (done 2026-12-19, "Stage 1 answers" above).
 2. **figOS builds for the watch** (done 2026-12-19): `third_party/figOS` pinned at `b82f042`;
    `firmwares/figos/shell` is the image: figOS built as its simulator builds it (`HOST=1`, its source list) plus
-   `platform/` (FreeRTOS tasks as coroutines on the app thread, newlib's heap on the memory-service arena, the
+   `boards/wp2/` (FreeRTOS tasks as coroutines on the app thread, newlib's heap on the memory-service arena, the
    direct display, loader events as touch/crown/button), behind a loader app entry (`src/main.rs`).
    `scripts/build-figos` → `target/figos.bin`: 362 KiB code, 1.78 MiB read-only data (fonts), 23 KB data, 2.24 MB
    in all, 6247 `R_ARM_ABS32` relocations (C with `-mword-relocations`; newlib's libm linked ahead of
@@ -138,7 +138,7 @@ Each stage ends with an e2e test on the emulator; nothing is written to a watch 
    table; the shell hides the status bar and owns the button. Found on the way (docs/recon.md, "figOS firmware,
    stage 3"): the stock printks from PendSV for a thread that ran > 10 ms, which panics, so the figOS firmware patches
    it out (`quiet_hog`); figOS needs about 2.5 MiB of arena (two RGB888 frames, the text cache, a snapshot), so 22 of
-   38 fonts are linked as aliases of the 10 instances kept plus Monaspace (`platform/Makefile` `FONT_ALIASES`): the
+   38 fonts are linked as aliases of the 10 instances kept plus Monaspace (`boards/wp2/Makefile` `FONT_ALIASES`): the
    image is 1.17 MB, the arena 2.5-3.5 MiB, 1.05 MiB of ResFbHeap stays free for the stock. Not yet: the fallback
    when `S.pkg` or the loader is missing (the boot stays on the splash), fps.
 4. **The shell**: the shell draws into view 16's surface instead of the loader's frames (docs/recon.md, "figOS

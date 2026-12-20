@@ -1,9 +1,10 @@
-// Builds platform/ (figOS and its platform layer) into libfigos.a with arm-none-eabi-gcc and links it with newlib.
+// Builds figOS with its Watch Pro 2 board layer (third_party/figOS/boards/wp2, the fmctools fork) into libfigos.a with arm-none-eabi-gcc and links it with newlib.
 use std::{collections::HashMap, env, path::{Path, PathBuf}, process::Command};
 
 // where the figOS firmware puts target/figos-fonts.bin (firmwares/figos/firmware.toml blob_at): NOR after app.bin and
 // its stub, read in place; the NOR app partition ends at 0x1034B000
 const FONTS_AT: u32 = 0x1027_0000;
+const BOARD: &str = "../../../third_party/figOS/boards/wp2";
 const FONTS_MAX: usize = 0x1034_B000 - FONTS_AT as usize;
 
 fn gcc_lib_dir(arch: &[&str], lib: &str) -> PathBuf {
@@ -15,10 +16,10 @@ fn gcc_lib_dir(arch: &[&str], lib: &str) -> PathBuf {
 fn main() {
     let here = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let ok = Command::new("make").arg("-C").arg(here.join("platform")).arg(format!("OUT={}", out.display()))
+    let ok = Command::new("make").arg("-C").arg(here.join(BOARD)).arg(format!("OUT={}", out.display()))
         .arg("-j8").status().expect("make").success();
-    assert!(ok, "platform/ failed to build");
-    // the same multilib the C was built for (platform/Makefile ARCH)
+    assert!(ok, "boards/wp2 failed to build");
+    // the same multilib the C was built for (boards/wp2/Makefile ARCH)
     let arch = ["-mcpu=cortex-m33", "-mthumb", "-mfloat-abi=softfp", "-mfpu=fpv5-sp-d16"];
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rustc-link-search={}", gcc_lib_dir(&arch, "libc.a").display());
@@ -32,13 +33,12 @@ fn main() {
     // full newlib, not nano: nano's memset/memcpy go a byte at a time (figOS clears 567 KB of frame a frame: 18 ms in the
     // emulator), and its printf drops %f, which shifts a later %s (figOS formats floats)
     fonts(&here, &out);
-    println!("cargo:rerun-if-changed=platform");
     println!("cargo:rerun-if-env-changed=FIGOS_LOG");
     println!("cargo:rerun-if-changed=figos.ld");
     println!("cargo:rerun-if-changed=../../../third_party/figOS");
 }
 
-// Packs platform/Makefile's fonts.txt into target/figos-fonts.bin: "figOSfnt", u32 size, u32 FNV-1a of the fonts, then
+// Packs boards/wp2/Makefile's fonts.txt into target/figos-fonts.bin: "figOSfnt", u32 size, u32 FNV-1a of the fonts, then
 // each kept font 4-aligned. Links each font's _binary_<file>_start to its NOR address, a dropped one to its alias's.
 // The image checks the header (src/main.rs), so a firmware with other fonts refuses this image instead of crashing.
 fn fonts(here: &Path, out: &Path) {
@@ -54,7 +54,7 @@ fn fonts(here: &Path, out: &Path) {
         blob.extend(std::fs::read(f).unwrap());
         blob.resize(blob.len().next_multiple_of(4), 0);
     }
-    assert!(blob.len() <= FONTS_MAX, "fonts take {} bytes, NOR holds {FONTS_MAX}: alias more (platform/Makefile)", blob.len());
+    assert!(blob.len() <= FONTS_MAX, "fonts take {} bytes, NOR holds {FONTS_MAX}: alias more (boards/wp2/Makefile)", blob.len());
     let hash = blob[16..].iter().fold(0x811C_9DC5u32, |h, &b| (h ^ b as u32).wrapping_mul(0x0100_0193));
     blob[..8].copy_from_slice(b"figOSfnt");
     let size = blob.len() as u32;
