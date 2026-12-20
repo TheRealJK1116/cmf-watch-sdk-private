@@ -6,7 +6,7 @@ use wp2_core::chan::{listening, session_word, MSG_MAX};
 use wp2_core::layout::{
     blob_path, data_path, slot_path, widget_path, stub_ram, StubRam, APP_PAUSED, APP_SIZE, APP_V11, DIR, EMOJI_SLOT,
     LOADER_ABI_MINOR, LOADER_SIZE,
-    LOADER_SLOT, SHELL_SIZE, SHELL_SLOT, STUB_VERSION,
+    LOADER_SLOT, SHELL_SIZE, SHELL_SLOT, STUB_VERSION, WASM_SLOT,
 };
 use wp2_core::pkg::{check_slot, crc32, file_size, parse_header, HEADER_SIZE, KIND_APP};
 use wp2_core::widget::{trailer_head, trailer_len, TRAILER_HEAD};
@@ -464,6 +464,9 @@ fn end(ram: &mut StubRam) -> Status {
     };
     if s != Status::Ok {
         fs::unlink(&tmp);
+    } else if cfg!(feature = "figos") && slot == WASM_SLOT {
+        // a figOS app: figOS installs it now (its console's `pkg`, figOS boards/wp2/board.c), or at its next start
+        ram.inbox.push(ram.running_slot, b"pkg");
     } else if busy(ram, slot) {
         ram.reload = 1;
     }

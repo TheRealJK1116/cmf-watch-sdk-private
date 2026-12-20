@@ -17,6 +17,12 @@ from . import blegatt, build, channel, emoji, firmware, h4, icon, install, link,
 
 def cmd_pack(args):
     image = args.image.read_bytes()
+    if args.kind == "wasm":
+        with args.output.open("xb") as out:
+            out.write(package.pack_wasm(image, version=args.version))
+        return
+    if not args.name or not args.elf:
+        raise ValueError("an app or a loader needs --name and --elf")
     elf = args.elf.read_bytes()
     entry = package.check_elf(image, elf)
     kind = package.KIND_LOADER if args.kind == "loader" else package.KIND_APP
@@ -400,11 +406,12 @@ def parser():
     commands = top.add_subparsers(dest="command", required=True)
     pack = commands.add_parser("pack", help="Wrap a raw app image in a WP2 app package")
     pack.add_argument("image", type=Path)
-    pack.add_argument("--name", required=True)
+    pack.add_argument("--name", help="(not for wasm: a figOS app is named by its manifest's id)")
     pack.add_argument("--version", type=int, required=True)
     pack.add_argument("--output", type=Path, required=True)
-    pack.add_argument("--elf", type=Path, required=True, help="Linked ELF: entry/length check and relocation table")
-    pack.add_argument("--kind", choices=("app", "loader"), default="app")
+    pack.add_argument("--elf", type=Path, help="Linked ELF: entry/length check and relocation table (not for wasm)")
+    pack.add_argument("--kind", choices=("app", "loader", "wasm"), default="app",
+                      help="wasm: a figOS app, the image its .wasm module (docs/figos-apps.md)")
     pack.add_argument("--model", choices=tuple(package.LOADER_MODELS), default="wp2",
                       help="the watch a loader is built for (header byte 0x38); apps run on every model")
     pack.add_argument("--widget-icons", type=Path, metavar="DIR",

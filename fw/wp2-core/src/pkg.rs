@@ -1,4 +1,4 @@
-use crate::layout::{APP_SIZE, LOADER_ABI_MINOR, LOADER_SIZE, LOADER_SLOT, SHELL_SIZE, SHELL_SLOT, SLOTS};
+use crate::layout::{APP_SIZE, LOADER_ABI_MINOR, LOADER_SIZE, LOADER_SLOT, SHELL_SIZE, SHELL_SLOT, SLOTS, WASM_SLOT};
 
 pub const HEADER_SIZE: usize = 0x40;
 const MAGIC: &[u8; 4] = b"WP2A";
@@ -7,6 +7,13 @@ pub const KIND_APP: u8 = 0;
 pub const KIND_LOADER: u8 = 1;
 // a whole replacement UI (figOS, docs/specs/2026-12-19-figos-firmware-design.md): an app with no menu row
 pub const KIND_SHELL: u8 = 2;
+// a figOS app (WebAssembly, the image is the .wasm module): only a figOS firmware takes it, into WASM_SLOT, and figOS
+// installs it from there (docs/figos-apps.md). A stub before this kind refuses it (Kind), so it never lands on a
+// firmware without figOS
+pub const KIND_WASM: u8 = 3;
+// the `figos` feature (the figOS firmware's stub): WASM_SLOT takes KIND_WASM, and the app slots and the loader's take
+// nothing, since figOS runs neither native apps nor the App Loader
+const FIGOS: bool = cfg!(feature = "figos");
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Header {
@@ -44,7 +51,7 @@ pub fn parse_header(raw: &[u8; HEADER_SIZE]) -> Result<Header, PkgError> {
         return Err(PkgError::HeaderCrc);
     }
     let kind = raw[6];
-    if kind > KIND_SHELL {
+    if kind > KIND_WASM {
         return Err(PkgError::Kind);
     }
     let name: [u8; 24] = raw[8..0x20].try_into().unwrap();
@@ -68,9 +75,10 @@ pub fn parse_header(raw: &[u8; HEADER_SIZE]) -> Result<Header, PkgError> {
 // ponytail: a slot outside 0..SLOTS and not LOADER_SLOT is reported as Kind
 pub fn check_slot(h: &Header, slot: u8) -> Result<(), PkgError> {
     let limit = match (slot, h.kind) {
-        (LOADER_SLOT, KIND_LOADER) => LOADER_SIZE,
+        (LOADER_SLOT, KIND_LOADER) if !FIGOS => LOADER_SIZE,
         (SHELL_SLOT, KIND_SHELL) => SHELL_SIZE,
-        (s, KIND_APP) if s < SLOTS => APP_SIZE,
+        (s, KIND_APP) if s < SLOTS && !FIGOS => APP_SIZE,
+        (WASM_SLOT, KIND_WASM) if FIGOS => APP_SIZE,
         _ => return Err(PkgError::Kind),
     };
     if h.abi != 1 || u16::from(h.abi_minor) > LOADER_ABI_MINOR {
@@ -258,6 +266,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(feature = "figos"))]
     fn slot_rules() {
         let h = parse_header(GOLDEN[..0x40].try_into().unwrap()).unwrap();
         assert!(check_slot(&h, 0).is_ok());
@@ -277,5 +286,27 @@ mod tests {
         assert!(check_slot(&shell, SHELL_SLOT).is_ok());
         assert_eq!(check_slot(&shell, 0), Err(PkgError::Kind));
         assert_eq!(check_slot(&h, SHELL_SLOT), Err(PkgError::Kind));
+    }
+
+    // the figOS app kind: parsed everywhere, taken only by a figOS stub, and only into WASM_SLOT
+    #[test]
+    fn wasm_kind() {
+        let mut raw: [u8; 0x40] = GOLDEN[..0x40].try_into().unwrap();
+        raw[6] = KIND_WASM;
+        let c = crc32(0, &raw[..CRC_SPAN]);
+        raw[CRC_SPAN..CRC_SPAN + 4].copy_from_slice(&c.to_le_bytes());
+        let w = parse_header(&raw).unwrap();
+        raw[6] = KIND_WASM + 1;
+        let c = crc32(0, &raw[..CRC_SPAN]);
+        raw[CRC_SPAN..CRC_SPAN + 4].copy_from_slice(&c.to_le_bytes());
+        assert_eq!(parse_header(&raw), Err(PkgError::Kind));
+        let app = parse_header(GOLDEN[..0x40].try_into().unwrap()).unwrap();
+        assert_eq!(check_slot(&w, 0), Err(PkgError::Kind));
+        assert_eq!(check_slot(&app, WASM_SLOT), Err(PkgError::Kind));
+        assert_eq!(check_slot(&w, WASM_SLOT).is_ok(), FIGOS);
+        assert_eq!(check_slot(&app, 0).is_ok(), !FIGOS, "figOS takes no native app");
+        let mut loader = app;
+        loader.kind = KIND_LOADER;
+        assert_eq!(check_slot(&loader, LOADER_SLOT).is_ok(), !FIGOS, "nor the App Loader");
     }
 }

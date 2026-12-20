@@ -15,6 +15,7 @@ ABI_MINOR = 0
 KIND_APP = 0
 KIND_LOADER = 1
 KIND_SHELL = 2  # figOS; wp2-core pkg.rs
+KIND_WASM = 3  # a figOS app: the image is its .wasm module (docs/figos-apps.md); only a figOS firmware takes it
 SHELL_SIZE = 0x400000
 APP_SIZE = 0x20000
 LOADER_SIZE = 0x20000  # stub 11; wp2-core layout.rs
@@ -128,11 +129,11 @@ PC_RELATIVE = {0, 3, 10, 11, 30, 42, 51, 53, 54, 102, 103}
 def _check(image: bytes, name: bytes, kind: int, entry: int, relocs: Sequence[int]) -> None:
     if not 1 <= len(name) <= NAME_BYTES:
         raise ValueError(f"name must be 1..{NAME_BYTES} UTF-8 bytes, got {len(name)}")
-    if kind not in (KIND_APP, KIND_LOADER, KIND_SHELL):
+    if kind not in (KIND_APP, KIND_LOADER, KIND_SHELL, KIND_WASM):
         raise ValueError(f"unknown kind {kind}")
     if not 0 <= entry < len(image):
         raise ValueError(f"entry {entry:#x} is outside the {len(image)}-byte image")
-    limit = {KIND_APP: APP_SIZE, KIND_LOADER: LOADER_SIZE, KIND_SHELL: SHELL_SIZE}[kind]
+    limit = {KIND_APP: APP_SIZE, KIND_LOADER: LOADER_SIZE, KIND_SHELL: SHELL_SIZE, KIND_WASM: APP_SIZE}[kind]
     if len(image) > limit:
         raise ValueError(f"image is {len(image)} bytes; the region holds {limit}")
     previous = -1
@@ -142,6 +143,46 @@ def _check(image: bytes, name: bytes, kind: int, entry: int, relocs: Sequence[in
         previous = off
     if kind == KIND_APP:
         icon.parse(image)
+    if kind == KIND_WASM:
+        figos_manifest(image)
+
+
+def figos_manifest(wasm: bytes) -> dict[str, str]:
+    """The figOS app's manifest: its custom section "figos_app" (FIG_APP in figOS's tools/wasm/figos_app.h),
+    key=value lines; ValueError when the module has none."""
+    if wasm[:8] != b"\0asm\1\0\0\0":
+        raise ValueError("not a WebAssembly module")
+
+    def leb(at: int) -> tuple[int, int]:
+        v = shift = 0
+        while True:
+            if at >= len(wasm) or shift > 28:
+                raise ValueError("bad WebAssembly section")
+            b = wasm[at]
+            v |= (b & 0x7F) << shift
+            at, shift = at + 1, shift + 7
+            if not b & 0x80:
+                return v, at
+
+    at = 8
+    while at < len(wasm):
+        sid = wasm[at]
+        size, body = leb(at + 1)
+        if sid == 0:
+            n, name_at = leb(body)
+            if wasm[name_at:name_at + n] == b"figos_app":
+                text = wasm[name_at + n:body + size].decode("utf-8")
+                fields = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+                if not fields.get("id") or not fields.get("name"):
+                    raise ValueError("the figos_app manifest has no id or name")
+                return fields
+        at = body + size
+    raise ValueError("no figos_app manifest (FIG_APP) in the module")
+
+
+def pack_wasm(wasm: bytes, *, version: int = 1) -> bytes:
+    """A figOS app's package: its module as the image, named by its manifest's id (what figOS installs it as)."""
+    return pack(wasm, name=figos_manifest(wasm)["id"], version=version, kind=KIND_WASM)
 
 
 def pack(image: bytes, *, name: str, version: int, entry: int = 0, kind: int = KIND_APP,

@@ -8,6 +8,10 @@ version.workspace = true
 [dependencies]
 wp2-core = { path = "../wp2-core" }
 
+[features]
+# the figOS firmware's stub (wp2-core's figos; ble.rs tells figOS when an app came)
+figos = ["wp2-core/figos"]
+
 [lib]
 test = false
 bench = false

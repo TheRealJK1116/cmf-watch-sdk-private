@@ -49,6 +49,8 @@ pub const EMOJI_SLOT: u8 = 0xFD;
 // the figOS shell, /NAND:/wp2apps/S.pkg: a KIND_SHELL package the loader starts in place of the face
 pub const SHELL_SLOT: u8 = 0xFC;
 pub const SHELL_SIZE: u32 = 0x40_0000;
+// a figOS app on its way in (KIND_WASM, a figOS firmware only), /NAND:/wp2apps/W.pkg: figOS installs it and deletes it
+pub const WASM_SLOT: u8 = 0xFB;
 pub const STUB_RAM: u32 = 0x3871_EEC0;
 pub const STUB_RAM_SIZE: u32 = 0x1000;
 // stub 11: 128 KiB. A budget, not a reserve: the stub allocates exactly the image from ResFbHeap, and only while the
@@ -99,6 +101,7 @@ fn file_path(slot: u8, ext: &[u8; 3]) -> [u8; 24] {
         LOADER_SLOT => b'L',
         EMOJI_SLOT => b'M',
         SHELL_SLOT => b'S',
+        WASM_SLOT => b'W',
         _ => b"0123456789ABCDEF"[usize::from(slot & 15)],
     };
     let dir = &DIR[..DIR.len() - 1];

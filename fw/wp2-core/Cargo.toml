@@ -5,5 +5,9 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
+# the figOS firmware's stub: WASM_SLOT takes figOS apps (KIND_WASM), the app slots and the loader's nothing (pkg.rs)
+figos = []
+
 [dev-dependencies]
 cmf-wp2-app = { path = "../../sdk/cmf-wp2-app" }

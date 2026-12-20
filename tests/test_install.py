@@ -34,6 +34,11 @@ class FakeSession:
         return b"\0"
 
 
+# a figOS app module: the header, then its manifest section (FIG_APP in figOS's tools/wasm/figos_app.h)
+_MANIFEST = b"\x09figos_app" + b"abi=1\nid=tally\nname=Tally\nseed=9BC2E5\nicon=add\n"
+WASM = b"\0asm\1\0\0\0" + b"\0" + bytes([len(_MANIFEST)]) + _MANIFEST
+
+
 def sample(name="hello", kind=package.KIND_APP, model="wp2"):
     return package.pack(bytes(64), name=name, version=3, kind=kind, model=model)
 
@@ -66,6 +71,19 @@ class InstallFlowTest(unittest.IsolatedAsyncioTestCase):
             await install.install(old, big)
         self.assertNotIn(install.BEGIN, [c for c, _ in old.calls])
         self.assertEqual(await install.install(FakeSession(stub=11), big), install.LOADER_SLOT)
+
+    async def test_figos_apps_only_on_figos(self):
+        app = package.pack_wasm(WASM)
+        shell = package.pack(bytes(64), name="figOS", version=1, kind=package.KIND_SHELL)[:64]
+        figos = FakeSession({install.SHELL_SLOT: shell})
+        self.assertEqual(await install.install(figos, app), install.WASM_SLOT)
+        self.assertEqual(struct.unpack_from("<B", [p for c, p in figos.calls if c == install.BEGIN][0])[0],
+                         install.WASM_SLOT)
+        for s, data, why in ((FakeSession(), app, "doesn't run figOS"),
+                             (FakeSession({install.SHELL_SLOT: shell}), sample(), "figOS apps only")):
+            with self.assertRaisesRegex(ValueError, why):
+                await install.install(s, data)
+            self.assertNotIn(install.BEGIN, [c for c, _ in s.calls])
 
     async def test_loader_goes_to_loader_slot(self):
         self.assertEqual(await install.install(FakeSession(), sample("l", package.KIND_LOADER)), 0xFF)
