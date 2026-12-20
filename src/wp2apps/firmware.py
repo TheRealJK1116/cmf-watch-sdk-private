@@ -52,6 +52,10 @@ FACE_VIEW = 0x10
 # runs in PendSV, where printk's mutex asserts and the kernel panics. An app thread busy for > 10 ms (figOS drawing)
 # reboots the watch. `bls` that skips the printk for short runs (docs/recon.md, "figOS firmware, stage 3")
 HOG_PRINT = 0x1004D722
+# the message popup after FUN_100C45A4 stored a phone message: `bl 0x101B9EEE` (msgbox_cache_popup(0x105, 0)) in the
+# ANCS parser and in the phone app's message command (docs/recon.md "figOS firmware, phone link and messages")
+MESSAGE_POPUPS = (0x10052B22, 0x100D4E98)
+MESSAGE_POPUP = 0x101B9EEE
 VIEW_RECORD = struct.Struct("<IIIIHHHH")
 VIEW_TABLE, VIEW_TABLE_END = 0x100004B8, 0x100013E8
 # 0x101461AC and 0x10055458 hold the same values but bound neighbouring tables (docs/recon.md)
@@ -358,7 +362,7 @@ def _swap_hook(out: bytearray, at: int, target: int) -> int:
 def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, reserve: bool = True,
           weak: int | None = None, label: str | None = None, drop_views: tuple[str, ...] = (),
           keep_widgets: tuple[int, ...] | None = None, empty_res_e: bool = False, quiet_hog: bool = False,
-          blob: tuple[int, bytes] | None = None, res_e_version: int | None = None, _verify: bool = True) -> bytes:
+          no_message_popup: bool = False, blob: tuple[int, bytes] | None = None, res_e_version: int | None = None, _verify: bool = True) -> bytes:
     """motor: stock vibrations at this many permille of their strength; reserve: the loader's heap reservation;
     weak: a fourth vibration level at this many permille; label: the firmware's name, "<version>-<label>" on the About page (add_label);
     drop_views: stock views (by name) whose entry in the stub's copy of the view table gets the stub's gone_view proc,
@@ -366,7 +370,8 @@ def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, re
     keep_widgets: the only stock widgets (wgt_reg ids) cards may show, the other registry slots are cleared (the app
     widget WGT_ID stays); empty_res_e: app.bin expects res_e at RES_E_EMPTY_VERSION, the version `ota-image
     --empty-res-e` gives the empty res_e (Cinder); quiet_hog: no "run time" printk from the thread switch hook
-    (HOG_PRINT); blob: (address, bytes) put on NOR at that address after everything else, read in place (figOS's
+    (HOG_PRINT); no_message_popup: the stock keeps phone messages in its list but opens no popup for them (figOS shows
+    them itself); blob: (address, bytes) put on NOR at that address after everything else, read in place (figOS's
     fonts); res_e_version: app.bin expects res_e at this version (res_e_version(), figOS's own res_e)."""
     if _verify and not hashlib.sha256(app).hexdigest().startswith(STOCK_SHA256_PREFIX):
         raise ValueError("not the stock JX402 1.0.0.73 app.bin (sha256 mismatch)")
@@ -388,6 +393,9 @@ def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, re
         raise ValueError("drop_views needs the stub (its copy of the view table and gone_view)")
     if quiet_hog:
         put(out, HOG_PRINT, b"\x0d\xd9", b"\x0d\xe0")  # bls -> b, past the printk
+    if no_message_popup:
+        for at in MESSAGE_POPUPS:
+            put(out, at, thumb_bl(at, MESSAGE_POPUP), NOP_W)
     if stub is not None:
         add_stub(out, stub, drop_views)
     if keep_widgets is not None:
