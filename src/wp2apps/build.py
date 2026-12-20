@@ -11,7 +11,7 @@ from . import firmware, paths
 
 ELF_DIR = paths.ROOT / "fw/target/thumbv7em-none-eabi/release"
 MODELS = {"wp2": (paths.FIRMWARE, paths.stock_app), "wp3": (paths.FIRMWARE_WP3, paths.stock_app_wp3)}
-KEYS = {"wp2": {"stub", "weak", "motor", "drop_views", "keep_widgets", "empty_res_e", "quiet_hog", "rgb888", "blob", "blob_at", "res_e"},
+KEYS = {"wp2": {"stub", "weak", "motor", "drop_views", "keep_widgets", "empty_res_e", "quiet_hog", "no_message_popup", "blob", "blob_at", "res_e"},
         "wp3": {"stub"}}
 
 
@@ -55,7 +55,7 @@ def build(folder: Path, ota: bool = False, version_code: int | None = None) -> l
                                  label=name, drop_views=tuple(spec.get("drop_views", ())),
                                  keep_widgets=tuple(spec["keep_widgets"]) if "keep_widgets" in spec else None,
                                  empty_res_e=spec.get("empty_res_e", False), quiet_hog=spec.get("quiet_hog", False),
-                                 rgb888=spec.get("rgb888", False),
+                                 no_message_popup=spec.get("no_message_popup", False),
                                  blob=(spec["blob_at"], (paths.ROOT / spec["blob"]).read_bytes()) if "blob" in spec else None,
                                  res_e_version=firmware.res_e_version(res_e) if res_e else None)
         (out / f"app-{model}.bin").write_bytes(app)

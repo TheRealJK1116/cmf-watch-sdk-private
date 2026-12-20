@@ -7,8 +7,8 @@
   publish-fmc draft firmware target/fw-wp3.bin wp3   the same for the Watch 3 Pro (its own FMC records)
   publish-fmc draft firmware target/fw-cinder.bin cinder   Cinder (firmwares/cinder), a Watch Pro 2 firmware of its
                                                  own: one record of kind `custom`; it takes the wp2 App Loader
-  publish-fmc draft firmware target/fw-figos.bin figos   figOS (firmwares/figos): the same way as Cinder; its image
-                                                 carries its own loader and figOS (res_e)
+  publish-fmc draft firmware target/fw-figos.bin figos   figOS (the fmctools/figOS fork, third_party/figOS): the same way as Cinder; its image
+                                                 carries figOS (res_e) and no App Loader
   publish-fmc promote DRAFT_ID SHA256 OUT_DIR    the draft's image onto the live record, the draft deleted;
                                                  leaves the image and the description
                                                  (<kind>-notes.md) in OUT_DIR, prints the git tag
@@ -60,7 +60,7 @@ PATHS = {"wp2": {"patched": ["fw/wp2-stub", "fw/wp2-core", "firmwares/fmc/wp2-st
          "wp3": {"patched": ["firmwares/fmc/wp3-stub", "fw/wp2-core", "firmwares/fmc/firmware.toml"],
                  "loader": ["fw/wp2-loader", "fw/wp2-core"]},
          "cinder": {"patched": ["fw/wp2-stub", "fw/wp2-core", "firmwares/cinder/wp2-stub", "firmwares/cinder/firmware.toml"]},
-         "figos": {"patched": ["fw/wp2-stub", "fw/wp2-core", "fw/wp2-loader", "firmwares/figos", "third_party/figOS"]}}
+         "figos": {"patched": ["third_party/figOS"]}}  # built in the fork (boards/wp2/firmware)
 FIRMWARE_KINDS = ("patched", "custom")  # a firmware image's record kinds; Cinder's and figOS's are custom
 
 

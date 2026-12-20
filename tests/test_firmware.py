@@ -361,9 +361,7 @@ class FirmwareTest(unittest.TestCase):
         fields = (0x1025A0A1, 0x1025A0C1, 0x1025A0E1, 0x1025A100, 0, 0) + (SKIP,) * 5 + (0,) * 12 + (face, refuse, refused)
         stub = bytearray(b"WP2S" + struct.pack("<27I", 10, *fields) + bytes(0x100))
         struct.pack_into("<8H", stub, refused - 0x1025A080, 1, 22, 0, 0, 0, 0, 0, 0)
-        out = firmware.patch(STOCK, bytes(stub), quiet_hog=True, rgb888=True)
-        for at in firmware.LCDC_RGB888_SWAP:
-            self.assertEqual(out[at - 0x10000000:][:4], b"\x43\xf0\x10\x03")
+        out = firmware.patch(STOCK, bytes(stub), quiet_hog=True)
         table = struct.unpack_from("<I", out, firmware.VIEW_START_LITERALS[0] - 0x10000000)[0]
         procs = {}
         for at in range(table - 0x10000000, len(out) - firmware.VIEW_RECORD.size + 1, firmware.VIEW_RECORD.size):
@@ -373,6 +371,13 @@ class FirmwareTest(unittest.TestCase):
         self.assertEqual((procs[1], procs[22]), (refuse, refuse))
         self.assertNotIn(procs[0x14], (face, refuse))
         self.assertEqual(out[firmware.HOG_PRINT - 0x10000000:][:2], b"\x0d\xe0")
+
+    @skipUnless(HAVE_STOCK, "needs JX402_V1.0.0.73.bin")
+    def test_no_message_popup(self):
+        out = firmware.patch(STOCK, no_message_popup=True)
+        for at in firmware.MESSAGE_POPUPS:
+            self.assertEqual(STOCK[at - 0x10000000:][:4], firmware.thumb_bl(at, firmware.MESSAGE_POPUP))
+            self.assertEqual(out[at - 0x10000000:][:4], firmware.NOP_W)
 
     @skipUnless(HAVE_STOCK, "needs JX402_V1.0.0.73.bin")
     def test_v11_aod_hook(self):

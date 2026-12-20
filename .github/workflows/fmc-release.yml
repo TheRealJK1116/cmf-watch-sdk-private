@@ -10,8 +10,8 @@
 # FMC_LIVE_PATCHED_WP3 / FMC_LIVE_LOADER_WP3, see scripts/publish-fmc) and its own tags (wp3-stub-vN, wp3-loader-...).
 # cinder: the Cinder firmware (firmwares/cinder) for the Watch Pro 2, firmware only (it takes the wp2 App Loader); its
 # record (kind custom) is FMC_LIVE_PATCHED_CINDER, its tags cinder-stub-vN.
-# figos: the figOS firmware (firmwares/figos) for the Watch Pro 2, manual runs only (not in `all`): one image with its
-# own App Loader and figOS (res_e); its record (kind custom) is FMC_LIVE_PATCHED_FIGOS, its tags figos-stub-vN.
+# figos: the figOS firmware for the Watch Pro 2, built in the fmctools/figOS fork (third_party/figOS at its pinned
+# commit, boards/wp2/firmware), manual runs only (not in `all`): one image, figOS loaded by its own stub; its record (kind custom) is FMC_LIVE_PATCHED_FIGOS, its tags figos-stub-vN.
 name: FMC release
 
 on:
@@ -113,10 +113,10 @@ jobs:
               --version-code $((0x10000 + stub)) --empty-res-e
           fi
           if [ "$MODEL" = figos ]; then
-            # the shell and its fonts first: firmware.toml puts them in app.bin (fonts) and res_e (S.pkg, L.pkg)
-            scripts/build-figos
-            scripts/build-fw figos --ota --version-code $((0x10000 + stub))
-            cp target/figos/fw-wp2.bin target/fw-figos.bin
+            # built in the fork (its own pinned cmf-watch-sdk does the patching): third_party/figOS's commit is the release
+            git submodule update --init --recursive third_party/figOS
+            third_party/figOS/boards/wp2/firmware/build --ota --version-code $((0x10000 + stub))
+            cp third_party/figOS/boards/wp2/firmware/target/fw-wp2.bin target/fw-figos.bin
           fi
           if [ "$MODEL" = wp3 ] || [ "$MODEL" = both ] || [ "$MODEL" = all ]; then
             test -f target/app-wp3.bin  # build-fw skips it without the 3 Pro stock image
@@ -146,7 +146,7 @@ jobs:
             echo "refused: Cinder releases its firmware only (the App Loader is the Watch Pro 2 one)" >&2; exit 1
           fi
           if [ "$MODEL" = figos ]; then
-            if [ "$WHAT" != firmware ]; then echo "refused: figOS releases its firmware only (its loader is in it)" >&2; exit 1; fi
+            if [ "$WHAT" != firmware ]; then echo "refused: figOS releases its firmware only (it has no App Loader)" >&2; exit 1; fi
             if [ -z "$FMC_LIVE_PATCHED_FIGOS" ]; then
               echo "refused: set the repository variable FMC_LIVE_PATCHED_FIGOS (scripts/publish-fmc)" >&2; exit 1
             fi

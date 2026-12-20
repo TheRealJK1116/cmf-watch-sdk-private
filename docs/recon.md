@@ -1296,8 +1296,8 @@ figOS's own RGB888 frame goes to the panel as is: the LCDC converts it, figOS no
 
 | What | Finding | Confidence |
 |---|---|---|
-| LCDC source formats | `0x1010A9D8` (the LCDC driver, before a transfer) maps the buffer's pixel format: `0x20` RGB565 (2 B), `0x08`/`0x80` ARGB8888 (4 B, field 3), `0x01` RGB888 (3 B, field 2, `0x2000000` in `+0x2C` for the QSPI panel, `+0x1C` for the other mode). It always clears bit 4 there; the emulator models bit 4 as the R/B swap and reads RGB888 as B, G, R bytes | high (static), medium for bit 4 on hardware |
-| R, G, B order | `firmware.patch(rgb888=True)`: `bic r3, #0x10` → `orr` at `0x1010AA8A` and `0x1010AA9A` (the RGB888 case only), so figOS's R, G, B bytes show right. The emulator shows the right colours; on the watch red and blue would be swapped if bit 4 means something else there | high (emulator) |
+| LCDC source formats | `0x1010A9D8` (the LCDC driver, before a transfer) maps the buffer's pixel format: `0x20` RGB565 (2 B), `0x08`/`0x80` ARGB8888 (4 B, field 3), `0x01` RGB888 (3 B, field 2, `0x2000000` in `+0x2C` for the QSPI panel, `+0x1C` for the other mode). It always clears bit 4 there | high (static) |
+| R, G, B order | the watch reads RGB888 as R, G, B bytes with the stock driver as it is: figOS's frame shows right. With bit 4 set (`bic` → `orr` at `0x1010AA8A`/`0x1010AA9A`, tried in figos.4) red and blue were swapped on the watch (owner, 2026-12-19). The emulator reads RGB888 as B, G, R (cmf-watch-utils `ats3089c.c`, LCD format 2), so figOS's red and blue are swapped in the emulator only | high (hardware) |
 | Post | for one post the graphic buffer `begin_draw` hands out gets stride 466, bpp 24, format 1 and figOS's pixels, the surface format 1; `end_draw` with the damaged area. The stock fields come back in the next UI tick once `+0x38` (posts in flight) is 0, before LVGL or a popup draws there. A stock popup over figOS still shows (emulator) | high (emulator) |
 | Area | only the damaged rectangle is posted; whether the composer sends just that area was not checked, so figOS's retained frames (Orbit's moving parts) are off on this path | medium |
 | Frame time | 21.8 → 28 fps on swipes (emulator): conversion (15.5 ms) and the copy are gone, the clear is 1.3 ms; drawing ~23 ms and figOS's loop ~11 ms are left. The dither is gone (the LCDC truncates to RGB565) | high (emulator) |
@@ -1320,7 +1320,7 @@ figOS's own RGB888 frame goes to the panel as is: the LCDC converts it, figOS no
 | Level table | 5 levels in RAM (`0x38002654`, 14-byte entries, state `0x3802A24C`): 20 = CPU 64 MHz / 1000 mV, 30 and 40 = 86 MHz, 50 = 96 MHz, 60 = 128 MHz / 1200 mV (also DSP/GPU/DE 171, JPEG 256). 60 is the top | high (emulator, runtime read) |
 | Calls | `soc_dvfs_set_level(level, user)` `0x10121D90`, `soc_dvfs_unset_level` `0x10121DB8`; both refuse while "dvfs locked" (byte behind their literal); the request `0x10121B9C` logs `level %d, is_set %d %s` | high (static + log) |
 | Stock use | boot holds 60 ("init"), the launcher sets 30 and unsets 60: the face runs at 86 MHz, idle drops to 64 | high (emulator log) |
-| figOS | `platform/board.c` `boost`: level 60 "figos" from start and on RESUME, unset on PAUSE (screen sleep, a stock popup). The emulator counts instructions, so its fps does not change; on the watch drawing runs up to 1.5x faster | high (emulator log), watch unmeasured |
+| figOS | figOS fork `boards/wp2/board.c` `boost`: level 60 "figos" from start and on RESUME, unset on PAUSE (screen sleep, a stock popup). The emulator counts instructions, so its fps does not change; on the watch drawing runs up to 1.5x faster | high (emulator log), watch unmeasured |
 
 ## figOS firmware, one image
 
@@ -1337,3 +1337,19 @@ emulator's full OTA.
 | OTA chunks | the resource installer decodes each `LZMA` chunk with a 64 KiB input buffer: a res_e of one 2 MiB chunk (450 KB packed) fails (`XzDecode error! in_bufsize 0x10000 < 0x6dd1c`, `failed to write file res_e.bin`), the OTA resets and the watch keeps its firmware. The stock's resources are 32 KiB chunks (largest packed `0x7FB4`); TEMP.bin is 2 MiB chunks | high (emulator OTA) |
 | Install | the figOS stub, at the face's PRELOAD before the loader view loads the loader: `/NAND:E/L.pkg` and `/NAND:E/S.pkg` whose 64-byte package header (with its body CRC) differs from the installed one are copied to the slot's `.tmp`, then renamed over the package | emulator |
 
+
+## figOS firmware, phone link and messages
+
+figOS shows the phone's Bluetooth link in its quick settings and Settings (Wi-Fi is gone from its UI) and the phone's
+notifications as its own. The shell reads both straight from the stock's RAM (`firmwares/figos/shell/src/main.rs`
+`wp2_phone_link`, `wp2_note`, `wp2_message`). Addresses for JX402 `1.0.0.73`.
+
+| What | Finding | Confidence |
+|---|---|---|
+| Link | `linkFlag` u8 `0x3804AE43` (the ux2sys `0x31` getter `0x100D09D8` reads it): `SetLinkFlg` `0x100D0990` sets it after the phone app's time sync, `ClearLinkFlg` `0x100D0948` clears it on a disconnect | high (static) |
+| Message list | `FUN_100C45A4(record, len)` (ANCS and the phone app's messages) stores into user block 0 `0x380077F8` + `0x47DC` = `0x3800BFD4`: 10 entries × `0xFC`; `+0` recency (1 newest, the others +1, 0 or 10 reused), `+1` app type (`recon-cinder-stage3.md` "App types"), `+2` record byte 1, `+4` u32 time (byte-swapped from the record), `+8` title ≤ 60 B (NUL at `+0x43`, cut to whole UTF-8), `+0x44` text ≤ `0xB5` B (type `0x29`: 4 bytes first); `+0x47D8` u16 count ≤ 10 | high (static) |
+| Message popup | after storing, the ANCS parser (`0x10052B22`) and the phone app's message command (`0x100D4E98`) call `0x101B9EEE` → `msgbox_cache_popup(0x105, 0)`; the third store (`0x1006E076`, the stock's own health reminders, type `0x29`) opens its box through `0x100D61A8(0xFC, 0x105, 0)`. The figOS firmware (`firmware.toml` `no_message_popup`) turns the first two `bl` into `nop.w`: the message is stored and event `0x16` still posted, no popup, no vibration, no wake | high (static); emulator: no popup over figOS |
+| Panel on | `0x100C19C8(id, ms)` (opening `0x105` takes it for 2 s, `0x100D75EA`) holds only a partial lock (`0x100F0CD4(0, 7)`): it does not light a blank panel (emulator). A full lock does: `0x101B59A8(id)` → `0x100C1634(1, 0, id)` → `0x100F0CD4(1, 7)` (`sys_wake_lock` type 1, as the bind does with `0x101BACB4(1)`): late-resume, `Exit S1 app`, `display blanking off`; `0x100C1858(id)` releases it and restarts the auto-sleep time. The popup's buzz is `FUN_100E58D0`'s ux2sys `0x26` set, skipped under do-not-disturb | high (static + emulator) |
+| Do-not-disturb | ux2sys `9` getter `0x100E16A0(u32 *out)`: all-day flag (`0x100E0A94`) or the timed window (`0x100E0ACC`, `0x101B9A90`), result also cached at `+0x1C` | high (static) |
+| figOS | the fork's `boards/wp2/board.c` polls every 250 ms (awake and paused): a new newest entry (slot, time) read the same at two polls is posted with `fig_notify` (its sound: figOS's buzz); first a full wake lock under id `0x105` lights the panel, the card follows at RESUME and the lock goes then (or after 5 s). Under do-not-disturb it only goes into the list. At start every stored entry goes into figOS's list, quietly, oldest first. Health reminders (`0x29`) are left to the stock. The list is not kept through a reboot (emulator: empty after `AT REBOOT`) | emulator: FUN_100C45A4 called on synthetic records and entries written by gdb |
+| Not checked | a real ANCS or phone-app notification (the emulator has no phone); the link flag on the watch | — |

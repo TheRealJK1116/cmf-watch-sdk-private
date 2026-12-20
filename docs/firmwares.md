@@ -4,6 +4,8 @@ A firmware is the stock `app.bin` of one or more watch models patched with a stu
 The core all firmwares share lives in `fw/` and `src/wp2apps/`; what makes a firmware itself lives in
 `firmwares/<name>/`. The folder name is the firmware's name: About shows `<version>-<name>` (lowercase letters and
 digits, at most 19 characters with the version).
+figOS is the exception: it is built in the fmctools/figOS fork (`boards/wp2/firmware`, pinned here as
+`third_party/figOS`), which uses this repository as a submodule; the release workflow builds it from there.
 
 ```text
 fw/wp2-core/        shared no_std logic (host-tested)
@@ -31,7 +33,7 @@ empty_res_e = true       # optional, with --ota: res_e (Exercise videos) as an e
 quiet_hog = true         # optional: no "run time" printk from PendSV (figOS)
 blob = "target/x.bin"    # optional: a file put on NOR at blob_at, after app.bin, read in place (figOS's fonts)
 blob_at = 0x10270000
-res_e = { "L.pkg" = "target/loader.wp2app" }  # optional: files packed as SDFS into res_e, read via /NAND:E/<name> (figOS: loader + S.pkg)
+res_e = { "L.pkg" = "target/loader.wp2app" }  # optional: files packed as SDFS into res_e, read via /NAND:E/<name> (figOS: S.pkg)
 
 [wp3]                    # Watch 3 Pro, stock 1.0.1.77
 stub = "fmc-wp3-stub"

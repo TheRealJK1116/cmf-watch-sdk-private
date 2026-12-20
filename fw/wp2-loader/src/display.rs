@@ -403,7 +403,7 @@ pub mod surface {
         }
     }
 
-    /// UI thread: posts the area of an RGB888 frame (the figOS shell's own, R, G, B: firmware.py LCDC_RGB888_SWAP) as
+    /// UI thread: posts the area of an RGB888 frame (the figOS shell's own, R, G, B bytes) as
     /// is; the LCDC turns it into the panel's RGB565, no conversion or copy on the CPU (docs/recon.md, "figOS firmware,
     /// RGB888 frames"). The buffer begin_draw hands out shows those pixels for this one post: its fields and the
     /// surface's format are the stock's again once the composer is done, before anything else draws into it.
