@@ -27,6 +27,8 @@ class FakeSession:
         self.calls.append((c2, payload))
         if c2 == install.INFO and payload[0] == install.STUB_SLOT:
             return b"\0" + struct.pack("<IB", self.stub, 3) + (bytes([self.model]) if self.model else b"")
+        if c2 == install.INFO and payload[0] == install.SHELL_SLOT and payload[0] not in self.slots:
+            return bytes([install.Status.BAD_REQUEST])  # a stub that isn't figOS's
         if c2 == install.INFO:
             return b"\0" + self.slots.get(payload[0], b"")
         if c2 in install.DATA_OPCODES.values():

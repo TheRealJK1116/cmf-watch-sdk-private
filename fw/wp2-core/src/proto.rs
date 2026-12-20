@@ -1,5 +1,5 @@
 use crate::chan::MSG_MAX;
-use crate::layout::{EMOJI_SLOT, LOADER_SLOT, SLOTS, STUB_SLOT};
+use crate::layout::{EMOJI_SLOT, LOADER_SLOT, SHELL_SLOT, SLOTS, STUB_SLOT, WASM_SLOT};
 
 pub const MAX_DATA: usize = 128;
 pub const INFO: u16 = 0x90A0;
@@ -63,9 +63,18 @@ fn word(raw: &[u8], off: usize) -> u32 {
     u32::from_le_bytes(raw[off..off + 4].try_into().unwrap())
 }
 
+// the figOS firmware's stub (the `figos` feature): INFO of the shell's slot, which tells a host the watch runs figOS
+// (another stub answers BadRequest), and INFO, BEGIN and DELETE of WASM_SLOT, a figOS app on its way in
+fn figos_slot(raw: u8, shell: bool) -> bool {
+    cfg!(feature = "figos") && (raw == WASM_SLOT || shell && raw == SHELL_SLOT)
+}
+
 pub fn parse(c2: u16, payload: &[u8]) -> Result<Request<'_>, Status> {
     match (c2, payload.len()) {
         (INFO, 1) if payload[0] == STUB_SLOT => Ok(Request::StubVersion),
+        (INFO, 1) if figos_slot(payload[0], true) => Ok(Request::Info(payload[0])),
+        (BEGIN, 9) if figos_slot(payload[0], false) => Ok(Request::Begin { slot: payload[0], size: word(payload, 1), crc: word(payload, 5) }),
+        (DELETE, 1) if figos_slot(payload[0], false) => Ok(Request::Delete(payload[0])),
         (INFO, 1) => Ok(Request::Info(slot(payload[0])?)),
         (BEGIN, 9) => Ok(Request::Begin { slot: install_slot(payload[0])?, size: word(payload, 1), crc: word(payload, 5) }),
         (DATA, 5..=0x84) => Ok(Request::Data { offset: word(payload, 0), bytes: &payload[4..] }),
@@ -162,6 +171,16 @@ mod tests {
         assert_eq!(parse(0x90A0, &[7]), Ok(Request::Info(7)));
         assert_eq!(parse(0x90A0, &[0xFE]), Ok(Request::StubVersion));
         assert_eq!(parse(0x90A0, &[0xFD]), Err(Status::BadRequest));
+    }
+
+    #[test]
+    fn figos_slots() {
+        let f = cfg!(feature = "figos");
+        assert_eq!(parse(INFO, &[SHELL_SLOT]).is_ok(), f);
+        assert_eq!(parse(INFO, &[WASM_SLOT]).is_ok(), f);
+        assert_eq!(parse(BEGIN, &[WASM_SLOT, 0, 0, 0, 0, 0, 0, 0, 0]).is_ok(), f);
+        assert_eq!(parse(DELETE, &[WASM_SLOT]).is_ok(), f);
+        assert_eq!(parse(BEGIN, &[SHELL_SLOT, 0, 0, 0, 0, 0, 0, 0, 0]), Err(Status::BadRequest), "no shell over BLE");
     }
 
     #[test]

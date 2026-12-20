@@ -28,8 +28,9 @@ wp2apps install tally.wp2app      # only onto a watch that runs figOS
 
 - Only a stub built with the `figos` feature of `wp2-stub` (and so of `wp2-core`) takes `KIND_WASM` (`pkg.rs`
   `check_slot`). The same feature makes it refuse the app slots and the loader's.
-- `wp2apps install` checks this before BEGIN. It reads INFO of `SHELL_SLOT` (0xFC): a `KIND_SHELL` header there
-  means the watch runs figOS.
+- The same feature lets the stub answer INFO of `SHELL_SLOT` (0xFC), and INFO, BEGIN and DELETE of `WASM_SLOT`
+  (`proto.rs`). Every other stub answers `BadRequest` for those slots.
+- `wp2apps install` checks before BEGIN: a `KIND_SHELL` header in INFO of `SHELL_SLOT` means the watch runs figOS.
 
 ## On the watch
 

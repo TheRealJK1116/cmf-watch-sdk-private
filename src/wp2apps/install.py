@@ -115,6 +115,15 @@ async def listing(s, count: int | None = None) -> dict[int, Header]:
     return found
 
 
+async def runs_figos(s) -> bool:
+    """A figOS firmware's stub answers INFO of the shell's slot (S.pkg); every other stub refuses that slot."""
+    try:
+        shell = await info(s, SHELL_SLOT)
+    except ValueError:
+        return False
+    return shell is not None and shell.kind == package.KIND_SHELL
+
+
 async def install(s, data: bytes, slot: int | None = None) -> int:
     pkg = package.parse(data)
     if pkg.kind == package.KIND_LOADER and slot not in (None, LOADER_SLOT):
@@ -122,8 +131,7 @@ async def install(s, data: bytes, slot: int | None = None) -> int:
     if pkg.kind != package.KIND_LOADER and slot == LOADER_SLOT:
         raise ValueError("slot L takes only the loader package")
     st = await stub(s)
-    shell = await info(s, SHELL_SLOT)
-    figos = shell is not None and shell.kind == package.KIND_SHELL
+    figos = await runs_figos(s)
     if pkg.kind == package.KIND_WASM:
         if not figos:
             raise ValueError(f"{pkg.name} is a figOS app; the watch doesn't run figOS")
