@@ -373,6 +373,13 @@ class FirmwareTest(unittest.TestCase):
         self.assertEqual(out[firmware.HOG_PRINT - 0x10000000:][:2], b"\x0d\xe0")
 
     @skipUnless(HAVE_STOCK, "needs JX402_V1.0.0.73.bin")
+    def test_no_message_popup(self):
+        out = firmware.patch(STOCK, no_message_popup=True)
+        for at in firmware.MESSAGE_POPUPS:
+            self.assertEqual(STOCK[at - 0x10000000:][:4], firmware.thumb_bl(at, firmware.MESSAGE_POPUP))
+            self.assertEqual(out[at - 0x10000000:][:4], firmware.NOP_W)
+
+    @skipUnless(HAVE_STOCK, "needs JX402_V1.0.0.73.bin")
     def test_v11_aod_hook(self):
         aod = 0x1025A161
         fields = (0x1025A0A1, 0x1025A0C1, 0x1025A0E1, 0x1025A100, 0, 0) + (SKIP,) * 5 + (0,) * 12 \

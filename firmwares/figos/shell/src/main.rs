@@ -192,6 +192,20 @@ extern "C" fn wp2_note(out: &mut [u8; MESSAGE_LEN]) -> bool {
     key.is_some()
 }
 
+// the entry of this recency (1 newest … 10), read the same twice
+#[unsafe(no_mangle)]
+extern "C" fn wp2_message(rank: i32, out: &mut [u8; MESSAGE_LEN]) -> bool {
+    let at = |slot: usize, k: usize| unsafe { ((MESSAGES + slot * MESSAGE_LEN + k) as *const u8).read_volatile() };
+    let Some(slot) = (0..10).find(|&slot| i32::from(at(slot, 0)) == rank) else { return false };
+    let read = || core::array::from_fn::<u8, MESSAGE_LEN, _>(|k| at(slot, k));
+    let e = read();
+    if e != read() || e[0] as i32 != rank {
+        return false;
+    }
+    *out = e;
+    true
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn wp2_load(buf: *mut u8, n: i32) -> i32 {
     api().load(unsafe { core::slice::from_raw_parts_mut(buf, n as usize) })
