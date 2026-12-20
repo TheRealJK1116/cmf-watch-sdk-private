@@ -1337,3 +1337,16 @@ emulator's full OTA.
 | OTA chunks | the resource installer decodes each `LZMA` chunk with a 64 KiB input buffer: a res_e of one 2 MiB chunk (450 KB packed) fails (`XzDecode error! in_bufsize 0x10000 < 0x6dd1c`, `failed to write file res_e.bin`), the OTA resets and the watch keeps its firmware. The stock's resources are 32 KiB chunks (largest packed `0x7FB4`); TEMP.bin is 2 MiB chunks | high (emulator OTA) |
 | Install | the figOS stub, at the face's PRELOAD before the loader view loads the loader: `/NAND:E/L.pkg` and `/NAND:E/S.pkg` whose 64-byte package header (with its body CRC) differs from the installed one are copied to the slot's `.tmp`, then renamed over the package | emulator |
 
+
+## figOS firmware, phone link and messages
+
+figOS shows the phone's Bluetooth link in its quick settings and Settings (Wi-Fi is gone from its UI) and the phone's
+notifications as its own. The shell reads both straight from the stock's RAM (`firmwares/figos/shell/src/main.rs`
+`wp2_phone_link`, `wp2_note`); the fork's `boards/wp2/board.c` polls once a second. Addresses for JX402 `1.0.0.73`.
+
+| What | Finding | Confidence |
+|---|---|---|
+| Link | `linkFlag` u8 `0x3804AE43` (the ux2sys `0x31` getter `0x100D09D8` reads it): `SetLinkFlg` `0x100D0990` sets it after the phone app's time sync, `ClearLinkFlg` `0x100D0948` clears it on a disconnect | high (static) |
+| Message list | `FUN_100C45A4(record, len)` (ANCS and the phone app's messages) stores into user block 0 `0x380077F8` + `0x47DC` = `0x3800BFD4`: 10 entries × `0xFC`; `+0` recency (1 newest, the others +1, 0 or 10 reused), `+1` app type (`recon-cinder-stage3.md` "App types"), `+2` record byte 1, `+4` u32 time (byte-swapped from the record), `+8` title ≤ 60 B (NUL at `+0x43`, cut to whole UTF-8), `+0x44` text ≤ `0xB5` B (type `0x29`: 4 bytes first); `+0x47D8` u16 count ≤ 10 | high (static) |
+| figOS | a new newest entry (slot, time) read the same at two polls goes to `fig_notify` (title "App · title" for the common app types); the first poll after boot only notes it. The stock popup still opens first (figOS paused under it), figOS's card follows on resume | emulator: entries written by gdb |
+| Not checked | a real ANCS or phone-app notification (the emulator has no phone); the link flag on the watch | — |

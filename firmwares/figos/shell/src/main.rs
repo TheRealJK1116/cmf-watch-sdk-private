@@ -150,6 +150,48 @@ extern "C" fn wp2_ambient() -> bool {
     unsafe { core::ptr::read_volatile(&wp2_core::layout::stub_ram().aod) != 0 }
 }
 
+// The phone, read from the stock's RAM as wp2_ambient reads StubRam (JX402 1.0.0.73, as the figOS firmware is; docs/recon.md
+// "figOS firmware, phone link and messages"). ponytail: no loader service, the figOS image runs only on this build.
+// linkFlag: SetLinkFlg 0x100D0990 sets it once the phone app synced the time, ClearLinkFlg 0x100D0948 clears it
+const LINK_FLAG: usize = 0x3804_AE43;
+// the message list FUN_100C45A4 fills (ANCS and the phone app): 10 entries, +0 recency (1 newest, 0 empty), +4 time
+const MESSAGES: usize = 0x3800_BFD4;
+const MESSAGE_LEN: usize = 0xFC;
+// the newest entry's (slot, time) last posted (None before the first call), and the newest entry at the last call
+static mut NOTE_SEEN: Option<Option<(usize, u32)>> = None;
+static mut NOTE_LAST: [u8; MESSAGE_LEN] = [0; MESSAGE_LEN];
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_phone_link() -> bool {
+    unsafe { (LINK_FLAG as *const u8).read_volatile() != 0 }
+}
+
+// a new entry is posted once it read the same at two calls: the stock writes it in place, so this one call later
+#[unsafe(no_mangle)]
+extern "C" fn wp2_note(out: &mut [u8; MESSAGE_LEN]) -> bool {
+    let at = |slot: usize, k: usize| unsafe { ((MESSAGES + slot * MESSAGE_LEN + k) as *const u8).read_volatile() };
+    let newest = (0..10).find(|&slot| at(slot, 0) == 1);
+    let mut e = [0u8; MESSAGE_LEN];
+    if let Some(slot) = newest {
+        for (k, b) in e.iter_mut().enumerate() {
+            *b = at(slot, k);
+        }
+    }
+    let key = newest.map(|slot| (slot, u32::from_le_bytes([e[4], e[5], e[6], e[7]])));
+    let (seen, last) = unsafe { (&mut *core::ptr::addr_of_mut!(NOTE_SEEN), &mut *core::ptr::addr_of_mut!(NOTE_LAST)) };
+    let stable = e == *last;
+    *last = e;
+    if seen.is_none() {
+        *seen = Some(key);
+    }
+    if !stable || *seen == Some(key) {
+        return false;
+    }
+    *seen = Some(key);
+    *out = e;
+    key.is_some()
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn wp2_load(buf: *mut u8, n: i32) -> i32 {
     api().load(unsafe { core::slice::from_raw_parts_mut(buf, n as usize) })
