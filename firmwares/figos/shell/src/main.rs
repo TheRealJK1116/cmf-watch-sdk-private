@@ -135,7 +135,8 @@ extern "C" fn wp2_battery(charger: &mut bool, charging: &mut bool) -> i32 {
 
 #[unsafe(no_mangle)]
 extern "C" fn wp2_vibrate(duty_permille: u16) {
-    api().vibrate(duty_permille, 0);
+    // the stock PWM's ~31 Hz (docs/recon.md "Stock PWM frequency"); 0 Hz is out of range and never ran the motor
+    api().vibrate(duty_permille, 31);
 }
 
 #[unsafe(no_mangle)]
