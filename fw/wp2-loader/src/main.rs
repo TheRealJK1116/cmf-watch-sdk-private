@@ -242,7 +242,8 @@ mod view {
         // a horizontal pager pages on a right swipe: the stock skips back for its workout screens (docs/recon.md),
         // so the swipe is no BUTTON while one lives; nor while the music tile's volume popup is open (the swipe closes
         // it). The crown press still is (and still escapes).
-        if code & 0xFFFF == KEY_BACK && (crate::lv::hpager() || crate::music::popup()) {
+        // figOS reads the swipe itself: the stock's back key on its swipe pressed figOS's button (launcher, face)
+        if code & 0xFFFF == KEY_BACK && (crate::lv::hpager() || crate::music::popup() || ui::shell()) {
             unsafe { *(data as *mut u8).add(4) = 1 };
             return;
         }
@@ -267,7 +268,8 @@ mod view {
     // menu (no app, no action sheet).
     fn back_frame(m: &Menu) -> *mut c_void {
         let none = core::ptr::null_mut();
-        if m.page.is_some() || m.asleep {
+        // figOS has its own swipe right (back, notifications): ours took the finger and sent it the back key, home
+        if m.page.is_some() || m.asleep || ui::shell() {
             return none;
         }
         if !app::running() {
