@@ -440,7 +440,9 @@ can't be read back. So the stub answers its own release:
   `0x4000` to `0x6000` so the next change has room. Both are budgets of our own (the NOR app partition has ≈ 964 KiB
   free after `app.bin`, `docs/recon.md`) Stub 12 with the Watch 3 Pro faces is `0x59E8` bytes: the region went to
   `0x6000` and `STUB_MAX` to `0x7000`. Stub 14 with Grid View is `0x5CE2` bytes (Cinder's `0x6212`, over the region):
-  the region went to `0x8000` and `STUB_MAX` to `0x9000`.
+  the region went to `0x8000` and `STUB_MAX` to `0x9000`. Stub 25 with the double press and the Settings row is
+  `0x81BD` bytes for Cinder (over the region, the FMC one `0x6AA4`): the region went to `0xA000` and `STUB_MAX` to
+  `0xB000`.
   The phone's `0x906D` view card carries the id as `u16` LE: `02 00 07 01` is slot 15's page.
 - **Widgets.** `0x40` with `param_id = slot + 1`, so `1..16`.
 - **Loader.** Reads the stub's release from `StubRam.stub_version` behind `version_magic = "WPSV"` (stub 8 sets both
