@@ -1412,3 +1412,14 @@ Stub 25 (fw/wp2-stub/src/settings.rs, key.rs). Emulator, JX402 1.0.0.73.
 | Order | 0 Watch face settings, 1 App view, 2 Display & Brightness, 3 Sounds, 4 Return to watch, 5 Do Not Disturb, 6 Quick Gestures, 7 Haptic, 8 Workout detection, 9 Language, 10 System Menu, 11 User Guide, 12 About | high (emulator) |
 | Our row | 14th, below About, with row 0's watch icon. Its subtitle is `StubRam.pick_name`, read from `dbl.cfg` at layout. The loader's pop back lays Settings out again, so the subtitle is fresh | high (emulator) |
 | Double press | the launcher key callback (literal `0x1005E170` → `0x1005DB09`) gets `0x04000001` only when no view took it. A second press within 400 ms → `launch = slot + 1`, `OPEN_VIEW(0xF0)`. The first press stays the stock's (face → app list, else the clock) | high (emulator) |
+
+## Accent setting (loader of 2026-12-18): no new stock addresses
+
+The user's accent (docs/accent-color.md, "Setting") reads only the face list already recorded above, re-checked for
+this loader: `WfmPara` at `0x3801AE50` (JX402 1.0.0.73) and `0x38026CAC` (Watch 3 Pro 1.0.1.77), active entry `+7`
+for the color index; the emulator runs of 2026-12-18 read count, active entry and color there on both models. The
+setting file goes through the stock fs calls the loader already uses (`plat::fs`). Nothing else in the stock image
+is touched.
+
+The custom color (loader with setting version 2) adds no address either: it lives in the same setting file, read with the
+stock fs `read` the loader already uses.
