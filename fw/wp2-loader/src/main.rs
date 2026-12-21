@@ -95,6 +95,9 @@ mod view {
         sheet_back: bool,
         // the stub's open animation was told this view has its first screen up (StubRam open_ready, stub 19)
         ready_told: bool,
+        // opened from the "Double press" row of the stock Settings (StubRam.launch LAUNCH_PICK, stub 25): the rows pick
+        // the app, then the view pops back there
+        pick: bool,
     }
     const ASK_CLOSE: u8 = 1;
     const ASK_DELETE: u8 = 2;
@@ -118,6 +121,7 @@ mod view {
         touching: false,
         sheet_back: false,
         ready_told: false,
+        pick: false,
     };
 
     fn st() -> &'static mut Menu {
@@ -136,7 +140,8 @@ mod view {
                 let m = st();
                 m.scr = scr;
                 m.entries = menu::scan();
-                menu::lv::build(scr, &m.entries, row_cb, long_cb);
+                m.pick = crate::plat::stub_ram().launch == wp2_core::layout::LAUNCH_PICK;
+                menu::lv::build(scr, &m.entries, row_cb, long_cb, m.pick.then(double_slot));
                 m.page = crate::plat::view::page_slot(view_id);
                 app::ON_PAGE.store(m.page.is_some(), Ordering::Release);
                 match m.page {
@@ -359,6 +364,11 @@ mod view {
         if app::running() || menu::lv::confirm_open() {
             return;
         }
+        if m.pick {
+            // ponytail: pops on every tap, a second tap before the pop writes again
+            set_double(m.entries.get(row).copied().flatten().as_ref());
+            return back_later();
+        }
         let Some(entry) = m.entries.get(row).copied().flatten() else { return };
         m.launched = row;
         match app::launch(entry.slot) {
@@ -420,7 +430,7 @@ mod view {
     // LONG_PRESSED on a menu row: what the app declared (widget, page) on or off, delete, cancel
     extern "C" fn long_cb(e: *mut c_void) {
         let row = menu::lv::row_of(e);
-        if app::running() {
+        if app::running() || st().pick {
             return;
         }
         sheet(st(), row);
@@ -482,6 +492,10 @@ mod view {
             ASK_DELETE => {}
             _ => return,
         }
+        // the double press would start nothing (stub 25)
+        if double_slot() == Some(entry.slot) {
+            set_double(None);
+        }
         #[cfg(not(feature = "wp3"))] let c = cards_now();
         #[cfg(not(feature = "wp3"))] if cards::has_widget(&c, entry.slot) || cards::has_page(&c, entry.slot) {
             edit_cards(|c| cards::forget(c, entry.slot));
@@ -494,7 +508,35 @@ mod view {
         m.failed = None;
         menu::lv::delete();
         m.entries = menu::scan();
-        menu::lv::build(m.scr, &m.entries, row_cb, long_cb);
+        menu::lv::build(m.scr, &m.entries, row_cb, long_cb, None);
+    }
+
+    // the app a double press of the crown starts: layout::DOUBLE_PATH, its slot, then its name for the Settings row
+    fn double_slot() -> Option<u8> {
+        use crate::plat::fs;
+        let mut f: fs::File = [0; 0x2C];
+        if fs::open(&mut f, wp2_core::layout::DOUBLE_PATH, fs::READ) < 0 {
+            return None;
+        }
+        let mut b = [0u8];
+        let ok = fs::read_exact(&mut f, &mut b);
+        fs::close(&mut f);
+        ok.then_some(b[0])
+    }
+
+    fn set_double(e: Option<&menu::Entry>) {
+        use crate::plat::fs;
+        fs::unlink(wp2_core::layout::DOUBLE_PATH);
+        let mut f: fs::File = [0; 0x2C];
+        if let Some(e) = e.filter(|_| fs::open(&mut f, wp2_core::layout::DOUBLE_PATH, fs::WRITE | fs::CREATE) >= 0) {
+            let name = menu::name_text(e);
+            let len = name.iter().position(|&b| b == 0).unwrap_or(name.len()).min(24);
+            let mut rec = [0u8; 26];
+            rec[0] = e.slot;
+            rec[1..1 + len].copy_from_slice(&name[..len]);
+            fs::write(&mut f, &rec[..len + 2]);
+            fs::close(&mut f);
+        }
     }
 
     extern "C" fn tick(_timer: *mut c_void) {

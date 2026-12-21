@@ -183,6 +183,9 @@ pub const fn sheet_y(i: usize) -> i32 {
     130 + 84 * i as i32
 }
 
+// the double press picker's "Off" row: its CLICKED user data, past every app row
+pub const PICK_OFF: usize = ROWS;
+
 // "No apps" sits where row 0 would
 #[cfg(test)]
 pub fn content_height(rows: usize) -> i32 {
@@ -393,7 +396,8 @@ pub mod lv {
 
     // UI thread (view msg 3). `click` gets CLICKED with the row index as user data.
     // `long` gets LONG_PRESSED likewise (a CLICKED still follows on release).
-    pub fn build(scr: Obj, entries: &[Option<Entry>; ROWS], click: Cb, long: Cb) {
+    // `pick`: the double press picker (stub 25), Some(the picked slot): "Off" first (PICK_OFF), the picked row's name red
+    pub fn build(scr: Obj, entries: &[Option<Entry>; ROWS], click: Cb, long: Cb, pick: Option<Option<u8>>) {
         let u = ui();
         u.font_open = stock!(LVGL_BITMAP_FONT_OPEN, fn(*mut u32, *const u8) -> i32)(u.font.as_mut_ptr(), FONT_PATH.as_ptr()) == 0;
         let font = if u.font_open { u.font.as_ptr() as u32 } else { LV_FONT_DEFAULT };
@@ -403,12 +407,23 @@ pub mod lv {
         style(cont, LV_STYLE_PAD_BOTTOM, PAD_BOTTOM as u32, 0);
         style(cont, LV_STYLE_TEXT_FONT, font, 0);
         style(cont, LV_STYLE_TEXT_COLOR, WHITE, 0);
-        let title = label(cont, 0, TITLE_Y, 466, lh, &text(b"Apps"));
+        let title = label(cont, 0, TITLE_Y, 466, lh, &text(if pick.is_some() { b"Double press" } else { b"Apps" }));
         style(title, LV_STYLE_TEXT_ALIGN, ALIGN_CENTER, 0);
         style(title, LV_STYLE_TEXT_COLOR, RED, 0);
+        let off = pick.is_some() as i32;
+        if let Some(cur) = pick {
+            let row = panel(cont, COL_X, TOP, COL_W, ROW_H, ROW_BG);
+            style(row, LV_STYLE_RADIUS, RADIUS as u32, 0);
+            style(row, LV_STYLE_BG_COLOR, ROW_PRESSED, STATE_PRESSED);
+            stock!(LV_OBJ_ADD_EVENT_CB, fn(Obj, Cb, u32, usize) -> *mut c_void)(row, click, CLICKED, PICK_OFF);
+            let l = label(row, TEXT_X, ty, NAME_W, lh, &text(b"Off"));
+            if cur.is_none() {
+                style(l, LV_STYLE_TEXT_COLOR, RED, 0);
+            }
+        }
         let mut rows = 0;
         for (i, e) in entries.iter().flatten().enumerate() {
-            let row = panel(cont, COL_X, TOP + PITCH * i as i32, COL_W, ROW_H, ROW_BG);
+            let row = panel(cont, COL_X, TOP + PITCH * (i as i32 + off), COL_W, ROW_H, ROW_BG);
             style(row, LV_STYLE_RADIUS, RADIUS as u32, 0);
             style(row, LV_STYLE_BG_COLOR, ROW_PRESSED, STATE_PRESSED);
             stock!(LV_OBJ_ADD_EVENT_CB, fn(Obj, Cb, u32, usize) -> *mut c_void)(row, click, CLICKED, i);
@@ -432,6 +447,9 @@ pub mod lv {
             let shown = version_fits(e.version);
             let name_w = if shown { NAME_W } else { NAME_W + 8 + VER_W };
             u.names[i] = label(row, TEXT_X, ty, name_w, lh, &name_text(e));
+            if pick == Some(Some(e.slot)) {
+                style(u.names[i], LV_STYLE_TEXT_COLOR, RED, 0);
+            }
             if shown {
                 let v = label(row, COL_W - PAD_R - VER_W, ty, VER_W, lh, &version_text(e.version));
                 style(v, LV_STYLE_TEXT_ALIGN, ALIGN_RIGHT, 0);
@@ -440,7 +458,7 @@ pub mod lv {
             rows += 1;
         }
         if rows == 0 {
-            label(cont, COL_X + TEXT_X, TOP + ty, NAME_W, lh, &text(b"No apps"));
+            label(cont, COL_X + TEXT_X, TOP + PITCH * off + ty, NAME_W, lh, &text(b"No apps"));
         }
         // as the stock app list (0x1005EFA6); the bar also gives the list the knob flag
         let bar = stock!(JX_SCROLL_BAR_CREATE, fn(Obj) -> Obj)(scr);

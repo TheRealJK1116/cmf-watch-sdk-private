@@ -47,6 +47,12 @@ STUB_HEADER_V10 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIII")
 # header version 11 adds the AOD hook (figOS's always-on display): early-suspend's call of the stock AOD enter
 STUB_HEADER_V11 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIIII")
 AOD_CALL, STOCK_AOD_ENTER = 0x1005E13C, 0x100677C0
+# header version 12 adds the launcher's key callback (fw/wp2-stub/src/key.rs): the literal it registers with
+# ui_manager_register_callback(3, …) at 0x1005DEAC (docs/recon.md "Launcher key handler"); and setlist_view's layout
+# (fw/wp2-stub/src/settings.rs): +0xC of its presenter descriptor 0x101F1EB8
+STUB_HEADER_V12 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIIIIII")
+KEY_LITERAL, STOCK_KEY = 0x1005E170, 0x1005DB09
+SETTINGS_LAYOUT, STOCK_SETTINGS_LAYOUT = 0x101F1EC4, 0x100B5329
 FACE_VIEW = 0x10
 # the thread switch-out hook printks "Thread %p run time %d ms" for a thread of priority <= 14 that ran > 10 ms; it
 # runs in PendSV, where printk's mutex asserts and the kernel panics. An app thread busy for > 10 ms (figOS drawing)
@@ -443,17 +449,17 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
     version = struct.unpack_from("<I", stub, 4)[0]
     header = {2: STUB_HEADER_V2, 3: STUB_HEADER_V3, 4: STUB_HEADER_V4, 5: STUB_HEADER_V5,
               6: STUB_HEADER_V6, 7: STUB_HEADER_V7, 8: STUB_HEADER_V8, 9: STUB_HEADER_V9,
-              10: STUB_HEADER_V10, 11: STUB_HEADER_V11}.get(version, STUB_HEADER)
+              10: STUB_HEADER_V10, 11: STUB_HEADER_V11, 12: STUB_HEADER_V12}.get(version, STUB_HEADER)
     magic, version, boot, ble, view_proc, view_name, applist, widget, *rest = header.unpack_from(stub)
     guard = rest[:5]
     types, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, gesture, push, face, \
-        refuse, refused, aod = (*rest[5:], *(0,) * 16)[:16]
+        refuse, refused, aod, key, settings = (*rest[5:], *(0,) * 18)[:18]
     base = APP_VBASE + STUB_OFFSET
     hooks = (ble, applist, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, push, face,
-             refuse, aod)
+             refuse, aod, key, settings)
     code = (boot, view_proc) + tuple(p for p in hooks if p)
     code += tuple(guard)
-    if (magic != b"WP2S" or version not in range(1, 12) or not all(p & 1 for p in code)
+    if (magic != b"WP2S" or version not in range(1, 13) or not all(p & 1 for p in code)
             or not all(base <= p & ~1 < base + len(stub) for p in (*code, view_name))):
         raise ValueError("bad stub header")
     if gesture:
@@ -531,6 +537,10 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
         put(out, PUSH_JUMP_CALL, thumb_bl(PUSH_JUMP_CALL, STOCK_JUMP), thumb_bl(PUSH_JUMP_CALL, push & ~1))
     if aod:
         put(out, AOD_CALL, thumb_bl(AOD_CALL, STOCK_AOD_ENTER), thumb_bl(AOD_CALL, aod & ~1))
+    if key:
+        put(out, KEY_LITERAL, struct.pack("<I", STOCK_KEY), struct.pack("<I", key))
+    if settings:
+        put(out, SETTINGS_LAYOUT, struct.pack("<I", STOCK_SETTINGS_LAYOUT), struct.pack("<I", settings))
     if emoji:
         put(out, EMOJI_OPEN_CALL, thumb_bl(EMOJI_OPEN_CALL, STOCK_FS_OPEN), thumb_bl(EMOJI_OPEN_CALL, emoji & ~1))
     if types:

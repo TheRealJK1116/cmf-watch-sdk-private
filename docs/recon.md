@@ -1399,3 +1399,16 @@ notifications as its own. The shell reads both straight from the stock's RAM (`f
 | Do-not-disturb | ux2sys `9` getter `0x100E16A0(u32 *out)`: all-day flag (`0x100E0A94`) or the timed window (`0x100E0ACC`, `0x101B9A90`), result also cached at `+0x1C` | high (static) |
 | figOS | the fork's `boards/wp2/board.c` polls every 250 ms (awake and paused): a new newest entry (slot, time) read the same at two polls is posted with `fig_notify` (its sound: figOS's buzz); first a full wake lock under id `0x105` lights the panel, the card follows at RESUME and the lock goes then (or after 5 s). Under do-not-disturb it only goes into the list. At start every stored entry goes into figOS's list, quietly, oldest first. Health reminders (`0x29`) are left to the stock. The list is not kept through a reboot (emulator: empty after `AT REBOOT`) | emulator: FUN_100C45A4 called on synthetic records and entries written by gdb |
 | Not checked | a real ANCS or phone-app notification (the emulator has no phone); the link flag on the watch | — |
+
+## Settings: Double press
+
+Stub 25 (fw/wp2-stub/src/settings.rs, key.rs). Emulator, JX402 1.0.0.73.
+
+| Item | Finding | Confidence |
+|---|---|---|
+| Settings layout | `setlist_view` (`0x44`) is a generic presenter (`0x100D587C`) with descriptor `0x101F1EB8`; its layout `0x100B5329` sits at `+0xC`, as in the app list's style descriptors. Header v12 points that word at the stub | high (emulator) |
+| Rows | 13 rows. Each one is a `vimg` (`0x1005A015`) in the list `data+4` (`data = *(view+0x14)`), stored at `data+8+4i`, CLICKABLE, CLICKED (7) → `0x100B52CD`. That callback looks the target up in the row array (index < 13 → `OPEN_VIEW(table[i])`), so an extra row never reaches it. Background: `data+0x12C`. Row `i` aligns to row `i-1` with `OUT_BOTTOM_LEFT` (0xD), gap 8; row 0 aligns `TOP_LEFT` 0x10, 0x78 | high |
+| Row content | `0x101B429E(row, icon, title, subtitle, data)`: icon at (0x18, 0x28), title at (0x54, 0x13), subtitle at (0x54, 0x3D) colour `0xAD55`; title and subtitle are `{char *, 0}` records that the label re-reads on refresh. Icons are `lv_img_dsc` at `data+0x84+12i`, titles at `data+0x144+8i` | high |
+| Order | 0 Watch face settings, 1 App view, 2 Display & Brightness, 3 Sounds, 4 Return to watch, 5 Do Not Disturb, 6 Quick Gestures, 7 Haptic, 8 Workout detection, 9 Language, 10 System Menu, 11 User Guide, 12 About | high (emulator) |
+| Our row | 14th, below About, with row 0's watch icon. Its subtitle is `StubRam.pick_name`, read from `dbl.cfg` at layout. The loader's pop back lays Settings out again, so the subtitle is fresh | high (emulator) |
+| Double press | the launcher key callback (literal `0x1005E170` → `0x1005DB09`) gets `0x04000001` only when no view took it. A second press within 400 ms → `launch = slot + 1`, `OPEN_VIEW(0xF0)`. The first press stays the stock's (face → app list, else the clock) | high (emulator) |

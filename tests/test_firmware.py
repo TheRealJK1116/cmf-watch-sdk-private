@@ -391,6 +391,18 @@ class FirmwareTest(unittest.TestCase):
                          [firmware.AOD_CALL - 0x10000000:][:4], firmware.thumb_bl(firmware.AOD_CALL, firmware.STOCK_AOD_ENTER))
 
     @skipUnless(HAVE_STOCK, "needs JX402_V1.0.0.73.bin")
+    def test_v12_key_and_settings_hooks(self):
+        key, settings = 0x1025A181, 0x1025A1A1
+        fields = (0x1025A0A1, 0x1025A0C1, 0x1025A0E1, 0x1025A100, 0, 0) + (SKIP,) * 5 + (0,) * 12 \
+            + (0x1025A121, 0x1025A0C1, 0, 0, key, settings)
+        stub = bytearray(b"WP2S" + struct.pack("<30I", 12, *fields) + bytes(0x100))
+        out = firmware.patch(STOCK, bytes(stub))
+        for lit, stock, hook in ((firmware.KEY_LITERAL, firmware.STOCK_KEY, key),
+                                 (firmware.SETTINGS_LAYOUT, firmware.STOCK_SETTINGS_LAYOUT, settings)):
+            self.assertEqual(struct.unpack_from("<I", STOCK, lit - 0x10000000)[0], stock)
+            self.assertEqual(struct.unpack_from("<I", out, lit - 0x10000000)[0], hook)
+
+    @skipUnless(HAVE_STOCK, "needs JX402_V1.0.0.73.bin")
     def test_blob_at_address(self):
         out = firmware.patch(STOCK, fake_stub(), blob=(0x10270000, b"fnt"))
         self.assertEqual(out[0x270000:], b"fnt\0")
