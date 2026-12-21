@@ -11,6 +11,8 @@ pub const LAUNCH_BACK: u8 = 0x80;
 pub const LAUNCH_SHEET: u8 = 0x40;
 // StubRam.launch: start the shell (SHELL_SLOT) instead of a menu row (no LAUNCH_BACK or LAUNCH_SHEET bit, no slot + 1)
 pub const LAUNCH_SHELL: u8 = 0x3F;
+// StubRam.launch: the "Double press" row in the stock Settings (stub 25): the loader shows its app picker
+pub const LAUNCH_PICK: u8 = 0x3E;
 pub const LOADER_ABI_MINOR: u16 = 3;
 // the stub's own release, bumped with every stub change that goes out by OTA. A host reads it with INFO for
 // STUB_SLOT (docs/abi-1.4.md, "Stub version"): the watch reports 1.0.0.73 whatever app.bin it runs, so this is the
@@ -44,7 +46,10 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 20 is left to another change (BLE disconnect vibration)
 // 21 = Watch 3 Pro: a row per installed app first in the stock app list (firmwares/fmc/wp3-stub applist.rs); the
 //      Watch Pro 2 stub is unchanged
-pub const STUB_VERSION: u32 = 21;
+// 22..24 are left to open changes (Watch 3 Pro slots, widgets and pages; the code widget)
+// 25 = a double press of the crown starts a picked app (DOUBLE_PATH, fw/wp2-stub/src/key.rs), picked in the
+//      "Double press" row of the stock Settings (fw/wp2-stub/src/settings.rs); stub header version 12
+pub const STUB_VERSION: u32 = 25;
 // INFO for this slot answers the stub's version instead of a package header; an older stub answers BadRequest
 pub const STUB_SLOT: u8 = 0xFE;
 // stub 15: BEGIN/DELETE for this slot install or remove the emoji pack, /NAND:/wp2apps/M.pkg (docs/emoji.md)
@@ -94,6 +99,11 @@ pub fn blob_path(slot: u8) -> [u8; 24] {
     file_path(slot, b"psh")
 }
 pub const WIDGET_TITLE: usize = 24;
+
+// stub 25: the app a double press of the crown starts: its slot, then its shown name (NUL-terminated, up to 24 bytes).
+// Written by the loader's picker, read by the stub on the second press (key.rs: the slot) and by the Settings row
+// (settings.rs: the name); no file = the stock's two presses
+pub const DOUBLE_PATH: &[u8] = b"/NAND:/wp2apps/dbl.cfg\0";
 
 // not inlined: the stub has a fixed 0x3000 bytes and calls it from many places
 #[inline(never)]
@@ -209,6 +219,10 @@ pub struct StubRam {
     // figOS: 1 while the screen sleeps into the always-on display figOS draws (the figOS stub's AOD hook sets it,
     // the late-resume hook wfproc.rs wp2_wake clears it)
     pub aod: u8,
+    // stub 25: millis() | 1 of the last crown press the launcher got, 0 = none (fw/wp2-stub/src/key.rs)
+    pub press_at: u32,
+    // stub 25: the Settings row's subtitle, the picked app's name or "Off" (fw/wp2-stub/src/settings.rs)
+    pub pick_name: [u8; 25],
 }
 
 pub const VERSION_MAGIC: u32 = 0x5653_5057; // "WPSV"

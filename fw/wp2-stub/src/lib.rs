@@ -6,7 +6,9 @@ pub mod applist;
 pub mod ble;
 pub mod card;
 pub mod emoji;
+pub mod key;
 pub mod open;
+pub mod settings;
 pub mod swipe;
 pub mod view;
 pub mod wfguard;
@@ -67,6 +69,11 @@ pub struct StubHeader {
     /// version 11: replaces early-suspend's `bl` of the stock AOD enter (0x100677C0 at 0x1005E13C, only when the AOD
     /// setting is on); None keeps the stock AOD
     pub aod: Option<extern "C" fn()>,
+    /// version 12: the launcher's key callback (literal 0x1005E170): a double press of the crown (key.rs); None keeps
+    /// the stock's
+    pub key: Option<extern "C" fn(u32, u32) -> u32>,
+    /// version 12: setlist_view's layout (descriptor 0x101F1EB8 + 0xC): the "Double press" row (settings.rs)
+    pub settings_layout: Option<extern "C" fn(*mut u8) -> i32>,
 }
 
 unsafe impl Sync for StubHeader {}
@@ -74,7 +81,7 @@ unsafe impl Sync for StubHeader {}
 /// The stock set of hooks; `wp2apps firmware` reads the header back (src/wp2apps/firmware.py, add_stub).
 pub const HEADER: StubHeader = StubHeader {
     magic: *b"WP2S",
-    version: 11,
+    version: 12,
     boot: wp2_boot,
     ble: ble::wp2_ble_default,
     view_proc: view::wp2_view_proc,
@@ -102,6 +109,8 @@ pub const HEADER: StubHeader = StubHeader {
     refuse_proc: view::wp2_refuse,
     refused: &[0; 8],
     aod: None,
+    key: Some(key::wp2_key),
+    settings_layout: Some(settings::wp2_settings_layout),
 };
 
 // Replaces `bl 0x10146AA4` (ResFbHeap init, 4 of its 8 arguments on the stack) at 0x101884FA.

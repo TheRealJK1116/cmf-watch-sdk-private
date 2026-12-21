@@ -45,6 +45,36 @@ scripts/      emulator and build wrappers
 tests/        unittest suite
 ```
 
+## Stock Settings: adding or changing an item
+
+The stock Settings app is `setlist_view` (view `0x44`). The model is the "Double press" row
+(`fw/wp2-stub/src/settings.rs`, stub 25). Addresses and the row layout are in `docs/recon.md`, "Settings: Double press".
+
+- **Hook.** `wp2_settings_layout` replaces the list's layout (descriptor `0x101F1EB8 + 0xC`, header v12). Run the
+  stock layout first, then add rows. One hook serves every row: add a new row to `add_row`, not a new header field.
+- **New row.** Create a `vimg` in `data+4`. Make it CLICKABLE with its own CLICKED callback, background
+  `data+0x12C`. Align it `OUT_BOTTOM_LEFT` below the previous row with a gap of 8. Fill it with
+  `0x101B429E(row, icon, title, subtitle, data)`:
+  - the icon is a stock one, `data+0x84+12i`;
+  - title and subtitle are `{char *, 0}` records, and the label keeps the pointer, so their text must live in flash
+    or in `StubRam` (e.g. `pick_name`), never on the stack;
+  - text stays English: the Settings font has only part of the Cyrillic alphabet.
+- **Value.** Keep it in a file under `/NAND:/wp2apps/` (like `layout::DOUBLE_PATH`). The loader writes it and the
+  stub reads it at layout, so the subtitle is fresh after the pop back.
+- **Screen to pick a value.** The callback sets `StubRam.launch` to a code (`LAUNCH_PICK` for Double press; a new
+  setting gets its own code next to it) and opens `OPEN_VIEW(0xF0)`. The loader reads the code at LAYOUT (`Menu.pick`
+  in `fw/wp2-loader/src/main.rs`), shows its list (`menu::lv::build`'s `pick`) and calls `back_later()` after the
+  choice. Gate loader features on `stub_ram().version()`.
+- **Changing a stock row.** Row `i` opens the view `0x101F1E14[i]` (u32, view id in the low half; the stock
+  callback `0x100B52CD` looks it up). Titles are at `data+0x144+8i`. A subtitle is a `bl`-site hook in
+  `firmware.py`, as the Haptic "Weak" one (`weak_row`, `_subtitle_hook`). Row order: 0 Watch face settings …
+  7 Haptic … 12 About.
+- **Test.** Copy `tests/test_double_press_e2e.py`:
+  - call `harness.ready(emu)` first, or the "Paired" popup covers Settings;
+  - open Settings with `emu.call(harness.OPEN_VIEW, 0x44, 0)`;
+  - 12 swipes reach the end of the list, where the last row is at y ≈ 330;
+  - check the screenshots.
+
 ## Environment
 
 - macOS host. Host tools come from `nix-shell -p …`, not Homebrew.
