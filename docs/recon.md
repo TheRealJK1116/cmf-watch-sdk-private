@@ -416,7 +416,8 @@ automatic pick filled 16..23); the 17th and 24th rows of the stock list and of t
 slot 23 and came back; the Apps row follows the 24th app; removing slot 20 left 23 and the 21st row then opened slot
 21; a reboot kept the 23; a reversed 23-name order put slot 23 first and slot 6 on the 17th row (a 16-name reading
 would put slot 0 there); after a second reboot the order held (first row slot 23, last row slot 0). The Watch Pro 2
-e2e (`tests/test_slots16_e2e.py`) still passes on stub 26: 16 slots, an upload to slot 16 is refused.
+e2e (then `tests/test_slots16_e2e.py`) still passed on stub 26: 16 slots, an upload to slot 16 is refused. Stub 27
+gives the Watch Pro 2 24 slots too (`docs/abi-1.4.md`, "24 app slots on the Watch Pro 2"; `tests/test_slots24_e2e.py`).
 
 Emulator hazard (not FMC code): after ~550..800 guest s with no BLE link the stock stack sends vendor HCI `0xFC8B`;
 Netsim's rootcanal decodes it as Intel "DDC Config Write", fails its length check (`len >= 2 && offset + len + 1 <=

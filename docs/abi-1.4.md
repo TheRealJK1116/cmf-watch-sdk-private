@@ -428,6 +428,7 @@ can't be read back. So the stub answers its own release:
   (1.0.1.77): a row per app"). The Watch Pro 2 stub is unchanged.
 - Stub 26 (no ABI bump): the slot count is the model's: 24 on the Watch 3 Pro, still 16 on the Watch Pro 2 ("24 app
   slots on the Watch 3 Pro" below).
+- Stub 27 (no ABI bump): 24 slots on the Watch Pro 2 as well ("24 app slots on the Watch Pro 2" below).
 
 ## 16 app slots (stub 8, loader of 2026-11-19, no ABI bump)
 
@@ -457,7 +458,7 @@ can't be read back. So the stub answers its own release:
   image: 16 × 128 KiB = 2 MiB, plus per slot `.dat` 4 KiB (+ `.new` 4 KiB during a save) and a 64 B `.wgt`, each
   at least one 2 KiB cluster, plus the loader (up to 128 KiB) and one `.tmp` during an install: ≈ 2.4 MiB with full-size
   apps, ≈ 4.4 MiB in the theoretical worst case. The emulator's `/NAND:` (Zephyr `statvfs` through the mount API
-  `+0x44`, `tests/test_slots16_e2e.py`) is a 9.75 MiB FAT, 2 KiB clusters: 9.69 MiB free with the loader, 9.19 MiB
+  `+0x44`, `tests/test_slots24_e2e.py`) is a 9.75 MiB FAT, 2 KiB clusters: 9.69 MiB free with the loader, 9.19 MiB
   after 15 × 33 KiB + 2 KiB apps. That is the emulator's NAND fixture; the real watch was not measured (read-only
   AT has no free-space query known to us), so check `statvfs` there before relying on it.
 - **RES heap.** The menu with 15 icons (27.7 KiB each) open: 4.6 MiB of `ResFbHeap` free, lowest ever 1.5 MiB
@@ -470,7 +471,7 @@ can't be read back. So the stub answers its own release:
 - **Which stub takes which slots.** From stub 26 the count is the model's (`Model::app_slots`, `wp2-core` model.rs):
   the Watch 3 Pro stub accepts app slots `0..23` in `INFO`, `BEGIN`, `DELETE` and `MSG`; the Watch Pro 2 stub stays at
   `0..15` and answers `BadRequest` (1) for `16..23`. The host reads the stub version and the model byte (`INFO` slot
-  `0xFE`; the Watch 3 Pro stub sends model 2): stub `>= 22` on model 2 → 24 slots, else the 16/8 rule above
+  `0xFE`; the Watch 3 Pro stub sends model 2): stub `>= 26` on model 2 → 24 slots, else the 16/8 rule above
   (`install.slots`). Stub 21 on a Watch 3 Pro is 16. Slot numbers stay bytes; `0xFD`, `0xFE`, `0xFF` (emoji, stub,
   loader) keep their meaning and no code treats `16..23` as special.
 - **Files.** One character per slot, `layout::slot_name`: `0`..`9`, `A`..`F` for `0..15` as before, then `G H I J K
@@ -485,6 +486,25 @@ can't be read back. So the stub answers its own release:
 - **App order.** The Watch 3 Pro loader's `WP2ORDER` table has 24 fields followed by `ORDER_END` (`docs/app-order.md`).
 - **Order of updates.** The loader first (it runs on stub 25 with 16 slots), then the OTA (stub 26). Until the OTA the
   phone sees 16 slots. Downgrading the stub leaves `G.pkg`..`P.pkg` on NAND unseen: remove them first.
+
+## 24 app slots on the Watch Pro 2 (stub 27, no ABI bump)
+
+- **Which stub takes which slots.** Each model has its first 24-slot stub (`Model::slots_stub`): 26 on the Watch 3
+  Pro, 27 on the Watch Pro 2. From stub 27 the Watch Pro 2 stub accepts `0..23` in `INFO`, `BEGIN`, `DELETE`, `MSG`
+  and `PUSH`; stub 8..26 on it stays at `0..15`. The host rule (`install.slots`): stub `>= 27` with no model byte (the
+  Watch Pro 2 stub sends none) → 24.
+- **Files.** As on the Watch 3 Pro: `G H I J K N O P` for `16..23` (`layout::slot_name`).
+- **Pages.** View `0xF8 + slot`, now `0xF8..0x10F`: `wp2apps firmware` adds 25 table entries (the menu and 24 pages).
+  The stock view ids end at `0xED`. Msgbox ids are a separate space (msgbox 252 and 262 have shared ids with pages 4
+  and 14 since stub 8), and the loader takes its wake lock with the menu's id only, so `0x108..0x10F` need no more.
+  The app widget's param is `slot + 1` (1..24), and a page card `0xF8 + slot`.
+- **`PUSH`.** `StubRam::push_at` keeps its 16 entries and place; slots `16..23` use `push_at_hi`, appended at the end of
+  `StubRam`, so no field moves for a loader built against an older stub.
+- **Loader.** The Watch Pro 2 loader has 24 menu rows and a 24-field `WP2ORDER` table followed by `ORDER_END`
+  (`docs/app-order.md`). On stub 8..26 it lists 16 (`StubRam::slots`).
+- **Order of updates.** The loader first, then the OTA (stub 27). An older loader on stub 27 lists 16: apps in
+  `16..23` stay out of its Apps menu (the stock list, the cards and the pages show them). Downgrading the stub leaves
+  `G.pkg`..`P.pkg` unseen: remove them first.
 
 ## Bitmap blit (loader of 2026-11-27, no ABI bump)
 

@@ -1,6 +1,6 @@
 use wp2_core::pkg::{check_slot, parse_header, HEADER_SIZE};
 
-// a row per app slot of this loader's model (`Model::app_slots`: 16, 24 on the Watch 3 Pro); a stub before 21 fills
+// a row per app slot of this loader's model (`Model::app_slots`: 24); a stub before 21 fills
 // only the first 16 (`StubRam::slots`)
 pub const ROWS: usize = if cfg!(feature = "wp3") { wp2_core::model::WP3.app_slots } else { wp2_core::model::WP2.app_slots } as usize;
 
@@ -680,10 +680,8 @@ mod tests {
         rows.sort_unstable_by_key(|e| rank(e, &[[0; 24]; ROWS]));
         assert_eq!(rows.map(|e| e.slot), [0, 1, 2, 3], "no list: slot order");
         assert_eq!(core::mem::size_of::<OrderTable>(), 8 + 24 * ROWS + END_LEN);
-        // the Watch Pro 2's table is the one every loader before stub 26 has, no end marker; the Watch 3 Pro's has 24
-        // names and the marker
-        let want = if cfg!(feature = "wp3") { (24, ORDER_END.len()) } else { (ORDER_SHORT, 0) };
-        assert_eq!((ROWS, END_LEN), want);
+        // 24 names and the end marker on both models (a loader before stub 26 has 16 and no marker)
+        assert_eq!((ROWS, END_LEN), (24, ORDER_END.len()));
     }
 
     #[test]

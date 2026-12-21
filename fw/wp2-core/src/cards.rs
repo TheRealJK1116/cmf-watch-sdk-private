@@ -22,7 +22,7 @@ pub struct Full;
 
 pub fn page_slot(view_id: u32) -> Option<u8> {
     let s = view_id.wrapping_sub(PAGE_VIEW as u32);
-    // pages are the Watch Pro 2's (16 slots): 0xF8 + 16 on is not checked against its stock view table
+    // pages are the Watch Pro 2's: 0xF8..0x10F for its 24 slots
     (s < crate::model::WP2.app_slots).then_some(s as u8)
 }
 
@@ -242,6 +242,7 @@ mod tests {
         assert_eq!(page_slot(0xFF), Some(7));
         assert_eq!(page_slot(0xF0), None);
         assert_eq!(page_slot(0x107), Some(15));
-        assert_eq!(page_slot(0x108), None);
+        assert_eq!(page_slot(0x10F), Some(23));
+        assert_eq!(page_slot(0x110), None);
     }
 }

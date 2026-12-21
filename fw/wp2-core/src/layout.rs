@@ -1,14 +1,14 @@
 use crate::chan::Ring;
 
 pub const VIEW_ID: u16 = 0xF0;
-// App slots (`StubRam::slots`): a stub before 8 takes 0..7, stubs 8..25 take 0..15 (files 0..F), and from stub 26 a
-// model has its own count (`Model::app_slots`): 16 on the Watch Pro 2, 24 on the Watch 3 Pro (files G..K, N..P for
-// 16..23, `slot_name`). SLOTS_MAX bounds every model: array sizes and the shared package and protocol checks; each
+// App slots (`StubRam::slots`): a stub before 8 takes 0..7, stubs 8..25 take 0..15 (files 0..F), and from its
+// model's `slots_stub` a model has its own count (`Model::app_slots`): 24 on the Watch 3 Pro from stub 26 and on the
+// Watch Pro 2 from stub 27 (files G..K, N..P for 16..23, `slot_name`). SLOTS_MAX bounds every model: array sizes and the shared package and protocol checks; each
 // stub refuses a slot past its own count (`proto::parse`).
 pub const SLOTS_OLD: u8 = 8;
 pub const SLOTS_STUB8: u8 = 16;
 pub const SLOTS_MAX: u8 = 24;
-// the first stub whose slot count is its model's (`StubRam::slots`)
+// the first stub whose slot count is a model's (`StubRam::slots`, `Model::slots_stub`: 26 Watch 3 Pro, 27 Watch Pro 2)
 pub const STUB_MODEL_SLOTS: u32 = 26;
 pub const LOADER_SLOT: u8 = 0xFF;
 // StubRam.launch | this: started from a row of the stock app list, the loader pops back there when the app ends
@@ -57,9 +57,10 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 //      "Double press" row of the stock Settings (fw/wp2-stub/src/settings.rs); stub header version 12
 // 26 = the slot count is the model's (`Model::app_slots`): 24 on the Watch 3 Pro (16..23 in files G..K, N..P), still
 //      16 on the Watch Pro 2
-pub const STUB_VERSION: u32 = 26;
-// this build's stub takes the model's slot count
-const _: () = assert!(STUB_VERSION >= STUB_MODEL_SLOTS);
+// 27 = 24 app slots on the Watch Pro 2 too: pages on views 0xF8..0x10F, PUSH for 16..23 (StubRam::push_at_hi)
+pub const STUB_VERSION: u32 = 27;
+// this build's stub takes every model's slot count
+const _: () = assert!(STUB_VERSION >= crate::model::WP2.slots_stub && STUB_VERSION >= crate::model::WP3.slots_stub);
 // INFO for this slot answers the stub's version instead of a package header; an older stub answers BadRequest
 pub const STUB_SLOT: u8 = 0xFE;
 // stub 15: BEGIN/DELETE for this slot install or remove the emoji pack, /NAND:/wp2apps/M.pkg (docs/emoji.md)
@@ -212,7 +213,7 @@ pub struct StubRam {
     pub version_magic: u32,
     pub stub_version: u32,
     // stub 8, PUSH: millis() | 1 of the last write per slot, [widget, blob]; 0 = none since boot. PUSH is the Watch
-    // Pro 2's only (16 slots); the Watch 3 Pro stub answers NoApp, so its extra slots need no entries here
+    // Pro 2's only (the Watch 3 Pro stub answers NoApp); slots 16..23 are in push_at_hi, at the end, so no field moves
     pub push_at: [[u32; 2]; SLOTS_STUB8 as usize],
     // stub 13: late-resumes since boot (the screen woke up, with AOD or without), counted on the UI thread by the
     // stub's hook on `bl 0x100C286C` (wfproc.rs wp2_wake); a type 5 face widget plays its first clip again on a change
@@ -247,11 +248,19 @@ pub struct StubRam {
     pub press_at: u32,
     // stub 25: the Settings row's subtitle, the picked app's name or "Off" (fw/wp2-stub/src/settings.rs)
     pub pick_name: [u8; 25],
+    // stub 27: push_at for slots 16..23
+    pub push_at_hi: [[u32; 2]; (SLOTS_MAX - SLOTS_STUB8) as usize],
 }
 
 pub const VERSION_MAGIC: u32 = 0x5653_5057; // "WPSV"
 
 impl StubRam {
+    // PUSH's [widget, blob] times of `slot` (0..SLOTS_MAX)
+    pub fn push_at(&mut self, slot: u8) -> &mut [u32; 2] {
+        let s = usize::from(slot);
+        if s < SLOTS_STUB8 as usize { &mut self.push_at[s] } else { &mut self.push_at_hi[s - SLOTS_STUB8 as usize] }
+    }
+
     // the stub's release as the loader sees it; 0 for any stub before the field (7 and older, all with 8 slots)
     pub fn version(&self) -> u32 {
         if self.version_magic == VERSION_MAGIC { self.stub_version } else { 0 }
@@ -260,7 +269,7 @@ impl StubRam {
     // app slots the running stub installs and loads on `model`
     pub fn slots(&self, model: &crate::model::Model) -> u8 {
         match self.version() {
-            v if v >= STUB_MODEL_SLOTS => model.app_slots as u8,
+            v if v >= model.slots_stub => model.app_slots as u8,
             v if v >= 8 => SLOTS_STUB8,
             _ => SLOTS_OLD,
         }
@@ -330,6 +339,8 @@ mod tests {
         }
         ram.stub_version = STUB_MODEL_SLOTS;
         assert_eq!((ram.slots(&WP2), ram.slots(&WP3)), (16, 24));
+        ram.stub_version = 27;
+        assert_eq!((ram.slots(&WP2), ram.slots(&WP3)), (24, 24));
         assert!(WP2.app_slots <= SLOTS_MAX as u32 && WP3.app_slots <= SLOTS_MAX as u32);
     }
 
