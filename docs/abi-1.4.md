@@ -437,6 +437,12 @@ can't be read back. So the stub answers its own release:
   the loader sends the app `AOD` (delta 1 at screen-off, 0 at wake). The stock stops the UI timer some ms after
   screen-off, so in AOD every `present` and LVGL batch posts the loader's view a message that draws it (`display.rs`
   `wake_ui`). Emulator: `tests/test_face_app_e2e.py`.
+- Stub 29 (no ABI bump): widget cards and app pages on the Watch 3 Pro
+  (`docs/recon.md`, "Watch 3 Pro (1.0.1.77): widget cards and app pages"). The WP3 stub header is version 4 and
+  carries the app widget's `wgt_reg` entry (id `0x18`, the Watch Pro 2's is `0x40`); its page views are
+  `0x151 + slot`. PUSH answers on that model as on the Watch Pro 2 (it answered NoApp, 7, for every slot before), for
+  slots `0..23`; `StubRam` grows by `push_more` (8 more PUSH clocks). The loader's long-press sheet offers "Add
+  widget" / "Add page" on a Watch 3 Pro only with stub 29 or later (`layout::STUB_WP3_CARDS`).
 
 ## 16 app slots (stub 8, loader of 2026-11-19, no ABI bump)
 

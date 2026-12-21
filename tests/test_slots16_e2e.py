@@ -59,8 +59,8 @@ class Slots16Test(unittest.TestCase):
                     report["slot16"] = str(error)
             asyncio.run(cli.with_watch(type("Args", (), {"hci_port": port, "address": None})(), all_apps))
             listing = json.loads(harness.cli_out(["list", "--hci-port", port]))
-            self.assertEqual(listing["stub"]["version"], 26)
-            self.assertEqual(install.slots(install.Stub(26, None)), 16, "a Watch Pro 2 stays at 16 from stub 26")
+            self.assertGreaterEqual(listing["stub"]["version"], 26)
+            self.assertEqual(install.slots(install.Stub(listing["stub"]["version"], None)), 16, "a Watch Pro 2 stays at 16 from stub 26")
             self.assertEqual({k: v["name"] for k, v in listing["slots"].items() if k != "L"},
                              {**{str(n): f"lab-{n:x}" for n in range(HELLO)}, str(HELLO): "hello"})
             self.assertIn("BAD_REQUEST", report["slot16"], "a Watch Pro 2 stub takes no slot 16")
