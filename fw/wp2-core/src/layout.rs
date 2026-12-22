@@ -261,7 +261,7 @@ pub struct StubRam {
     // stub 28 (fw/wp2-stub/src/alarm.rs): its `extern "C" fn(slot, delay_ms)`, 0 on the Watch 3 Pro; alarm::due times
     // per slot; when the screen's hold ends
     pub alarm: u32,
-    pub alarms: [u32; SLOTS_STUB8 as usize],
+    pub alarms: [u32; SLOTS_MAX as usize],
     pub alarm_light: u32,
     // a bit per slot: due and not handed to its app yet; the user was told while another app ran (the loader)
     pub alarm_due: core::sync::atomic::AtomicU32,

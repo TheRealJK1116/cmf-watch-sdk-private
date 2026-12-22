@@ -16,7 +16,7 @@ from wp2apps import paths
 
 OUT = paths.ROOT / "runs" / "alarm"
 RUNNING = harness.STUB_RAM + 6
-ALARMS = harness.STUB_RAM + 0xC4C  # wp2_core::layout::StubRam alarms: 16 × u32, light, due, told
+ALARMS = harness.STUB_RAM + 0xC4C  # wp2_core::layout::StubRam alarms: 24 × u32, light, due, told
 POPUP = 0x3800FAF4  # u8 flags, u16 ids at +2 / +4 (docs/recon.md, set_popup_msgbox)
 FACE = 0x10
 ALARM_IRQ = 0x101212F9  # the alarm8hz driver's callback (docs/recon.md, "Period tasks")
@@ -34,8 +34,8 @@ class AlarmTest(unittest.TestCase):
 
     def alarms(self, emu):
         """(the slots with an alarm set, due bits)"""
-        words = struct.unpack("<19I", emu.peek(ALARMS, 76))
-        return [i for i, at in enumerate(words[:16]) if at], words[17]
+        words = struct.unpack("<27I", emu.peek(ALARMS, 108))
+        return [i for i, at in enumerate(words[:24]) if at], words[25]
 
     def start_timer(self, emu):
         """Slot 0's timer, "1 min", from the menu."""
