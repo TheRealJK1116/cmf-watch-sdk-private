@@ -31,6 +31,8 @@ pub const MOTION: u8 = 13;
 pub const AOD: u8 = 14;
 // stub 28, no ABI bump (docs/abi-1.4.md, "Alarms"): the app's alarm is due, or the app was started by it
 pub const ALARM: u8 = 15;
+// stub 36, no ABI bump (docs/abi-1.4.md, "Double press"): the crown's double press started the app
+pub const SHORTCUT: u8 = 16;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Debug)]

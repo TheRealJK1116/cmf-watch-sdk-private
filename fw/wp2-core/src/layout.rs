@@ -74,7 +74,12 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 //      deleted at boot (emoji.rs)
 // 34 = iOS ANCS & stock notification fixes: UTF-8 safe title/body copy, body offset fix, multi-chunk title
 //      overwrite guard, ANCS attribute length clamping and multi-packet reassembly (msg.rs); stub header version 17
-pub const STUB_VERSION: u32 = 34;
+// 35 = a face app and an app page side by side: of the two the view in focus has the loader (cards.rs turn); before,
+//      the page took it for good and the face stayed black
+// 36 = notifications: an archive and a vibration per app for the app that asks (fw/wp2-stub/src/notes.rs); a double
+//      press also does an action (DOUBLE_ACTIONS, key.rs) and tells the app it starts (StubRam.shortcut); stub header
+//      version 18; the Watch 3 Pro stub is unchanged
+pub const STUB_VERSION: u32 = 36;
 // this build's stub takes every model's slot count
 const _: () = assert!(STUB_VERSION >= crate::model::WP2.slots_stub && STUB_VERSION >= crate::model::WP3.slots_stub);
 /// the Watch 3 Pro's first stub with widget cards and app pages (the loader's sheet offers them from this one on)
@@ -134,6 +139,9 @@ pub const WIDGET_TITLE: usize = 24;
 // Written by the loader's picker, read by the stub on the second press (key.rs: the slot) and by the Settings row
 // (settings.rs: the name); no file = the stock's two presses
 pub const DOUBLE_PATH: &[u8] = b"/NAND:/wp2apps/dbl.cfg\0";
+// stub 36: DOUBLE_ACTION + i in place of the slot: what the double press does itself (key.rs), by its shown name
+pub const DOUBLE_ACTION: u8 = 0x80;
+pub const DOUBLE_ACTIONS: [&[u8]; 4] = [b"Flashlight", b"Play / Pause", b"Do not disturb", b"Find my phone"];
 
 // The one character that names a slot's files: 0..9, A..F for 0..15 (as before stub 26), G..K, N..P for 16..23 (L is
 // the loader, M the old emoji pack); `_` for anything else, which no stub installs (`proto::parse`).
@@ -297,6 +305,12 @@ pub struct StubRam {
     pub dots_n: u8,
     pub dots_turn: u8,
     pub dots_drawn: u8,
+    // stub 36 (fw/wp2-stub/src/notes.rs): digests of the stock's ten messages that are in the archive; slot + 1 of the
+    // app with the `ncfg` file, 0 = not looked for, 0xFF = none has it
+    pub note_seen: [u32; crate::notes::ENTRIES],
+    pub note_slot: u8,
+    // stub 36: 1 = `launch` comes from a double press; the loader takes it and sends the app SHORTCUT
+    pub shortcut: u8,
 }
 
 pub const NO_FACE: u8 = 0xFF;

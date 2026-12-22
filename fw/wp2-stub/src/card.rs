@@ -338,9 +338,11 @@ extern "C" fn delete(ctx: *mut Ctx) -> i32 {
 }
 
 // r0 = the container (stock 0x101B1B14 tail-calls the action with the current target, emulator): the loader takes
-// `launch` at LAYOUT and starts that slot instead of showing the menu
+// `launch` at LAYOUT and starts that slot instead of showing the menu. LAUNCH_BACK (stub 25): the app's end and the back
+// swipe pop to the cards, not to the loader's menu
 extern "C" fn tap(obj: Obj) {
-    stub_ram().launch = param(obj);
+    let p = param(obj);
+    stub_ram().launch = if p != 0 { p | wp2_core::layout::LAUNCH_BACK } else { 0 };
     stock!(OPEN_VIEW, fn(u32, u32) -> i32)(TAP_VIEW, 0);
 }
 

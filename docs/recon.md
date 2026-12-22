@@ -452,7 +452,7 @@ thread switch-out hook `0x1004D6F0` and `set_autosleep_time` `0x10149420`; emula
 
 | Item | Value | Confidence |
 |---|---|---|
-| Thread list | `_kernel` `0x380445B0`, list head `+0x2C`, `k_thread`: next `+0x74`, name `+0x78`, `s8` prio `+0xE`, state `+0xD`, `u64` run time `+0xC0`. The switch-out hook prints `Thread %p %s run time %d ms` for a run over 10 ms at prio ≤ 14 | high |
+| Thread list | `_kernel` `0x380445B0`, list head `+0x2C`, `k_thread`: next `+0x74`, name `+0x78`, `s8` prio `+0xE`, state `+0xD`, stack start and size `+0x9C`, `u64` run time `+0xC0`. The switch-out hook prints `Thread %p %s run time %d ms` for a run over 10 ms at prio ≤ 14 | high |
 | Priority map (emulator, after boot) | cooperative: `displayworkq` −12, `BT HCI RX` −10, `BT TX` −9, `BT RX` −8, `prd_tsk_workq` −2, `dspworkq` −2, `sysworkq` −1. Preemptive: `main` 0, `media` 1, `BT MONITOR` 1, `bluetooth` 2, `lvglworkq` 2, a work queue 2, `ui_service` 3, `gps_service` 4, `diskio_cache` 4, `sensor_service` 5, `res_preload` 5, work queues 6, 7, 8, `userworkq` 8, `launcher` 10, `logsrv` 11, `wewear_read` 12, `tcomp_workq` 12, `vendor`, `vendor_read`, `ble_fate`, `fate_read`, `wewear`, `wewear_ftp`, `wewear_ftp_read` and a work queue 13, `standby` 14, `actlog` 14, `shell_uart` 14, `idle 00` 15 | high |
 | App priority | `idle` is 15, so `CONFIG_NUM_PREEMPT_PRIORITIES` = 15 and 14 is the lowest priority `k_thread_create` accepts for another thread. Apps run at **14**, equal to `standby`, `actlog` and `shell_uart`. With `motor-hog` spinning: at 4, `wp2apps list` failed after 7.3 s (the vendor/wewear threads at 13 starve); at 14 it answered in 1.5 s, and `standby` still ran (the panel blanked after the BLE disconnect and closed the view, which it did not at 4) | high (emulator) |
 | Charge popup | `p 4000 1 60` (charger in) → `msgbox_cache popup … mid:262` → `set_popup_msgbox id:0 - 262, flag:1`: `*(u8*)0x3800FAF4 = 1`, `*(u16*)0x3800FAF6 = 262`; `set_autosleep_time:10000`; the stock buzzes the motor itself (`980 ‰`, 30 Hz, 300 ms). No table lookup or `call` needed | high |
@@ -851,11 +851,12 @@ another app installed into the slot) unlinks it. Stub size: `0x2B5F` → `0x2DB3
 | Free view ids | the stock view table ends at id 237; `0xF1`…`0xFF` are unused. `wp2apps firmware` adds `0xF8`…`0xFF` (the same proc as `0xF0`, 8 × 24 B) | high (static) |
 | App page | view `0xF8 + slot`: the loader starts that app at LAYOUT (`cards.rs page_slot`) when its package declares a page. DEFOCUS pauses it (`APP_PAUSED`), FOCUS resumes or restarts it. A widget tap (`jump 208 -> 240`) PRELOADs `0xF0` while the page still exists: the stub hands the loader to the new view (`StubRam.loader_view`) and ignores the old view's later DELETE. The next face layout creates the page again and it starts the app again | high (emulator, `tests/test_app_pages_e2e.py`) |
 | Install under a page (stub 6) | the loader and its app run from RES heap copies (`load.rs`), so the packages may change under them. The stub tracks the loader view's focus (`StubRam.loader_focus`, msg 7/8); with the page out of view `BEGIN` for `0xFF` or the page's slot is taken and `END` sets `StubRam.reload`. At the page's next FOCUS the stub runs a PRELOAD on the same view: the old instance gets DELETE, the new one's preload calls `ui_view_layout`, the view manager sends a fresh LAYOUT and the new loader starts the new app. No fault, the stock keeps the page | high (emulator, `tests/test_page_install_e2e.py`) |
+| Face app and a page (stub 35) | the stock PRELOADs the pages after the face got its FOCUS, so the page took the only loader and the face stayed black (stubs 27–34, FMC and Cinder). `cards.rs turn`: a page's PRELOAD while the face app has the loader only asks for a LAYOUT and leaves it empty; without that LAYOUT the pager does not drag the page in (the swipe does nothing). At FOCUS the face or the page loads the loader if another of them has it or it is not loaded. Two app pages on one list follow the same rule (host test only, not tried in the emulator) | high (emulator, `tests/test_face_app_e2e.py`) |
 | Card list store | the 0x906D set copies its 98 B to `0x38007880` and calls `0x100E05EC(0xE4, 0)`. The loader does the same from the Apps menu: the store changes at once, the pager uses it from its next layout (CardList re-reads property 0x2F into `0x38045CA0` then) | high (emulator) |
 | Declarations | `app_features!` puts `"WP2F", flags, 0, 0, 0` into `.wp2info` after the icon (offset 0 without one); the menu's scan reads it after the icon. Not in the package header: its reserved bytes must be 0 for every stub so far | high |
 
-Still open: two app pages, or `view:0xF0` and an app page on one list, each PRELOAD takes the loader from the other
-and leaves the other page blank (the menu allows one page; `cards set` does not check); what the stock does with the
+Still open: `view:0xF0` and an app page on one list, each PRELOAD takes the loader from the other and leaves the other
+page blank (`cards set` does not check); what the stock does with the
 crown press on a page (the loader leaves it to the stock); an app page's memory while the face shows (its block stays
 allocated); a `cards set` while the card is on screen; the package icon on the tile (the stub has no room for an
 icon reader; the tile is text only); `param_id` of the stock families; byte `0x61`.
@@ -1434,12 +1435,13 @@ Ghidra on the view manager's post `0x1018CDF4`, the composer `0x1010184C`/`0x101
 
 | Item | Finding | Confidence |
 |---|---|---|
-| Post | `0x1018CDF4` walks the view list from the head (top) and fills up to **3** layers from the last slot down, then the only `bl 0x1010184C` (`display_composer_post(layers, count, flags)`) at **`0x1018D0BE`**, on `lvglworkq` (the UI thread), with no lock held | high (emulator) |
+| Post | `0x1018CDF4` walks the view list from the head (top) and fills up to **3** layers from the last slot down, then the only `bl 0x1010184C` (`display_composer_post(layers, count, flags)`) at **`0x1018D0BE`**, on `lvglworkq` and as often on `displayworkq`, not on `ui_service`, with no lock held. The array of 3 is on the caller's stack and not read after the call | high (emulator) |
 | Layer (`0x24` B) | `+0` graphic buffer (0 = colour), `+4` colour, `+8` crop, `+0x10` frame (4 × i16, ends included), `+0x18` blending (0 none; 2 with the colour's alpha), `+0x1B` 0 = the composer references the buffer until the frame is out, `+0x1C` cleanup callback, `+0x20` its data. Index 0 is the bottom. The composer logs `supported layer num` (at most 3) | high |
 | Layers in use | the face at rest 1, two pages while they move 2, so one is free. Only the dirty area is posted: every frame is cut to it | high (emulator) |
 | Graphic buffer (`0x20` B) | `0x101D78FD (buf, w, h, format, usage, stride px, pixels)` fills one in place; references at `+0x1C` (1 = only its owner's) | high (static) |
 | A frame on request | `view_set_drag_pos` joins (`0x101BEC29`) the area into `mgr + 0x10`, sets bit 0 of the view's `+0x11` and of `mgr + 0x5E`, under the mutex `mgr + 0x64` (`mgr` = `0x380439B4`); the next vsync posts it. The focused view is at `mgr + 0x44` | high (emulator) |
 | Pages | the view cache's descriptor at `*(u32 *)0x3804398C` (0 = none up): `+1` bit 0 = wraps, `+2` u8 count, `+4` the view ids; by default 16, 208, 209 with wrap on. Page `i` at x means the list is at `i * 466 - x`; the view manager moves the page that comes in round the end to the right side | high (emulator) |
+| Stack | `displayworkq` has 1152 B, `lvglworkq` 1280 B. Never used after page swipes: 280 / 392 without the hook; 40 / 132 with stub 33's first version, which kept 336 B under the post (an overflow now and then: `STACK_SENTINEL over`, a reboot); 280 / 372 now: our layer goes into the stock's own array, the memory is made on `ui_service` | high (emulator) |
 | Our layer | the pages' pixels at 6 o'clock copied from the layers below, the dots blended over (`wp2_core::dots`), RGB565. An ARGB layer would need no copy, but the emulator's display engine takes RGB565 and alpha masks only, so it could not be proven | high (emulator) |
 | Memory | one block while they show (buffers and mask: 6 B a pixel, about 12 KB for 3 pages, 37 KB for 8), given back after the fade, once the composer holds neither buffer | high (emulator) |
 | Queue | the composer cuts a frame at the round panel's 7 bands (one queue entry each, 21 in all) and drops the frame with under 7 free; none was dropped with the dots on | high (static, emulator log) |
@@ -1568,6 +1570,21 @@ Stub 25 (fw/wp2-stub/src/settings.rs, key.rs). Emulator, JX402 1.0.0.73.
 | Order | 0 Watch face settings, 1 App view, 2 Display & Brightness, 3 Sounds, 4 Return to watch, 5 Do Not Disturb, 6 Quick Gestures, 7 Haptic, 8 Workout detection, 9 Language, 10 System Menu, 11 User Guide, 12 About | high (emulator) |
 | Our row | 14th, below About, with row 0's watch icon. Its subtitle is `StubRam.pick_name`, read from `dbl.cfg` at layout. The loader's pop back lays Settings out again, so the subtitle is fresh | high (emulator) |
 | Double press | the launcher key callback (literal `0x1005E170` → `0x1005DB09`) gets `0x04000001` only when no view took it. A second press within 400 ms → `launch = slot + 1`, `OPEN_VIEW(0xF0)`. The first press stays the stock's (face → app list, else the clock) | high (emulator) |
+
+From stub 36 the byte may be an action (`layout::DOUBLE_ACTIONS`): ux2sys `0x4E` 1 / 2 (play / pause, by `0x4D`), the
+all-day do-not-disturb set `0x1C` {0 / 1} (its word: `0x380077F8 + 0xEC`), views `0x86` (flashlight) and `0x43` (find my
+phone). Cinder keeps `flash_light_view` for it.
+
+## Message popup: open and buzz
+
+Stub 36 (fw/wp2-stub/src/notes.rs). JX402 1.0.0.73.
+
+| Item | Finding | Confidence |
+|---|---|---|
+| Open | `FUN_100E58D0(mid)`, one caller: `bl` at `0x100D7496`, on the UI thread, for every message popup (mid `0x105`). Under do-not-disturb it returns before the buzz | high (emulator) |
+| Buzz | in it, `bl 0x100E08B8` (ux2sys set) at `0x100E595A` with prop `0x26` (motor), `&pattern`, 4 and `r4` = mid; `0x100E5948` sends `0xFFF` (stop) just before | high (emulator) |
+| Patterns | RAM table `0x380235B0`, count u16 at `+0x78` = 10, entries of 12 B: `on, off, count, gap` u16, `total` u32 ms. Entry 9 is empty and unused: ours. The player checks `total` when a pulse ends and before the next one starts | high (static), entry 9 in the emulator |
+| Player | `0x100FB330(dev, strength, pattern)`; the same pattern again without a stop in between goes on with the old counters | high (static) |
 
 ## Accent setting (loader of 2026-12-18): no new stock addresses
 

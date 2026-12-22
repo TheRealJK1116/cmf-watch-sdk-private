@@ -188,6 +188,48 @@ fn write_widget(slot: u8, rec: &[u8]) -> i32 {
     if fs::close(&mut file) < 0 || !ok { E_IO } else { 0 }
 }
 
+/// UI thread: what the app in `slot` shows on a widget card (lvcmd::app_widget): its package name, the length of its
+/// record (0 = none yet), the record. -2 no app there.
+pub fn app_widget(slot: u8, out: &mut [u8]) -> i32 {
+    use wp2_core::pkg::HEADER_SIZE;
+    out.fill(0);
+    let mut file: fs::File = [0; 0x2C];
+    if slot >= stub_ram().slots(crate::plat::HEAP_MODEL)
+        || fs::open(&mut file, &wp2_core::layout::slot_path(slot, false), fs::READ) < 0
+    {
+        return -2;
+    }
+    let mut raw = [0u8; HEADER_SIZE];
+    let ok = fs::read_exact(&mut file, &mut raw);
+    fs::close(&mut file);
+    let Some(e) = crate::menu::entry(slot, &raw).filter(|_| ok) else { return -2 };
+    out[..24].copy_from_slice(&e.name);
+    if fs::open(&mut file, &wp2_core::layout::widget_path(slot), fs::READ) >= 0 {
+        out[24] = fs::read(&mut file, &mut out[25..]).max(0) as u8;
+        fs::close(&mut file);
+    }
+    0
+}
+
+/// UI thread: the face or page app opens another app, as a tap on that app's widget card does (stub card.rs).
+pub fn app_open(slot: u8) -> i32 {
+    #[cfg(feature = "wp3")]
+    {
+        let _ = slot;
+        crate::plat::E_NOTSUP
+    }
+    #[cfg(not(feature = "wp3"))]
+    {
+        const OPEN_VIEW: u32 = 0x1018_98BD; // (view, 0), 1.0.0.73 (docs/recon.md)
+        if !crate::app::ON_PAGE.load(Ordering::Acquire) {
+            return E_RANGE;
+        }
+        stub_ram().launch = slot + 1;
+        stock!(OPEN_VIEW, fn(u32, u32) -> i32)(u32::from(wp2_core::layout::VIEW_ID), 0);
+        0
+    }
+}
+
 enum Blob {
     Missing,
     Bad,
@@ -329,29 +371,21 @@ pub fn file(cmd: wp2_core::lvcmd::FileCmd, batch: (*mut u8, usize)) -> i32 {
             // the batch buffer itself takes the bytes (lv::submit checked it lies in the app block)
             let out = unsafe { core::slice::from_raw_parts_mut(batch.0, batch.1) };
             let rd = unsafe { &mut *core::ptr::addr_of_mut!(READER) };
-            // the stock fs table has no seek: the last file read stays open, so chunk after chunk is linear
-            if !(rd.open && rd.path == path && rd.pos == skip as usize) {
-                if rd.open {
-                    fs::close(&mut rd.f);
-                }
-                rd.open = false;
+            // the last file read stays open: chunk after chunk is linear
+            if !(rd.open && rd.path == path) {
+                file_close();
                 let rc = fs::open(&mut rd.f, &path, fs::READ);
                 if rc < 0 {
                     return rc;
                 }
-                rd.open = true;
-                rd.path = path;
-                rd.pos = 0;
-                let mut left = skip as usize;
-                while left > 0 {
-                    let k = left.min(out.len());
-                    let r = fs::read(&mut rd.f, &mut out[..k]);
-                    if r <= 0 {
-                        return 0;
-                    }
-                    left -= r as usize;
-                    rd.pos += r as usize;
+                (rd.open, rd.path, rd.pos) = (true, path, 0);
+            }
+            if rd.pos != skip as usize {
+                let rc = fs::seek(&mut rd.f, skip);
+                if rc < 0 {
+                    return rc;
                 }
+                rd.pos = skip as usize;
             }
             let mut got = 0;
             while got < out.len() {

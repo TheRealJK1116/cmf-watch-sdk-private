@@ -40,10 +40,10 @@ drop_views = [
     "breath_view", "breath_set_view", "breath_training_view", "breath_result_view",
     # 16 Voice Assistant
     "voice_assistant_view", "chatgpt_view", "chatgpt_deal_view",
-    # 17 Stopwatch, 18 Timers, 19 Alarms, 20 Calculator, 21 Calendar, 22 Flashlight
+    # 17 Stopwatch, 18 Timers, 19 Alarms, 20 Calculator, 21 Calendar; 22 Flashlight stays for the double press (no row)
     "stopwatch_view", "timer_home_view", "timer_customize_view", "timer_running_view",
     "alarm_clock_view", "alarm_clock_edit_view", "alarm_reedit_view", "alarm_clock_edit_time_view",
-    "alarm_clock_edit_repeat_view", "calc_view", "calendar_view", "flash_light_view",
+    "alarm_clock_edit_repeat_view", "calc_view", "calendar_view",
 ]
 # The only stock widgets cards still show (docs/recon.md "Widget cards"): 0x19..0x1E heart rate, 0x5C music and
 # 0x00, 0x44..0x47 (no tap action). The others open deleted apps; their registry slots are cleared.

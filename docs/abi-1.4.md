@@ -454,6 +454,13 @@ can't be read back. So the stub answers its own release:
   `0x151 + slot`. PUSH answers on that model as on the Watch Pro 2 (it answered NoApp, 7, for every slot before), for
   slots `0..23`; `StubRam` grows by `widget_generation`. The loader's long-press sheet offers "Add
   widget" / "Add page" on a Watch 3 Pro only with stub 32 or later (`layout::STUB_WP3_CARDS`).
+- Stub 35 (no ABI bump, no header change): a face app and an app page side by side. The page's `PRELOAD` no longer
+  takes the loader from the face app (the face stayed black); of the two, the view that gets the focus loads it
+  (`wp2_core::cards::turn`). The Watch 3 Pro stub is unchanged. Order: the OTA only.
+- Stub 36 (no ABI bump): notifications (an archive and a vibration per app, "Notifications" below) and actions of the
+  double press ("Double press" below). Stub header version 18 adds `popup` and `buzz`, the `bl` sites `0x100D7496` and
+  `0x100E595A`. `StubRam` grows by `note_seen`, `note_slot` and `shortcut`. The Watch 3 Pro stub is unchanged. Order:
+  the OTA, then the loader; each works with the other's old version.
 
 ## 16 app slots (stub 8, loader of 2026-11-19, no ABI bump)
 
@@ -783,6 +790,48 @@ not yet on hardware, deep sleep above all. Stock side: `docs/recon.md`, "Period 
 - NOTIFY record `[0x24, n, 0, 0, <title length>, <title>, <text>]`: title 1..=59 B, text up to 180 B, UTF-8. Goes into
   the stock's message list with the popup of a phone message (vibration unless do-not-disturb); it covers the app
   (`PAUSE`). `0`; `-11` within 5 s of the last one; `-22` malformed or an older loader; `-95` on the Watch 3 Pro.
+
+## Notifications (stub 36, Watch Pro 2, no ABI bump)
+
+The stock keeps the last ten messages in RAM. An app that writes the file `ncfg` (`Api::file_write`) has the stub do
+more; the example is `sdk/examples/inbox`. One app at a time: the first slot with the file. The formats are in
+`fw/wp2-core/src/notes.rs`.
+
+- `ncfg`: `'N', flags, 0, 0`, then up to 32 rules of 12 bytes: `type u8, 0, on u16, off u16, count u16, gap u16,
+  total u16` (ms, LE).
+  - flags bit 0: the archive is on.
+  - A rule replaces the stock's buzz for messages of that app type (`docs/recon-cinder-stage3.md`, "App types"; `0xFF`
+    is every app the stock has no type for): `count` pulses of `on` ms with `off` between them, again after `gap`,
+    until `total`. `total` 0 = no buzz. Out of range (`on` 20..2000, `off` and `gap` from 20, `count` 1..20, `total` up
+    to 10 s) = the stock's buzz. The strength is the user's Haptic level; do-not-disturb stays silent.
+- `nlog`: the archive, a ring of 512 records of 256 bytes (128 KiB when full). Record `(seq - 1) % 512` is `seq` u32
+  LE from 1, then the stock's list entry: at `+5` the app type, `+8` the time u32 (seconds, local), `+12` the title and
+  `+72` the text, both UTF-8 and NUL-terminated. The newest record is where `seq` stops rising (`notes::newest`, ten
+  reads). A message is written when its popup opens, or at the next screen wake if none did (eco mode).
+
+Both are the app's own files: they never leave the watch, and deleting the app deletes them. `Api::file_delete` clears
+the archive. The loader keeps the last file it read open, so read another one (`ncfg`) before looking for new records.
+
+## Double press (stub 36, next loader, Watch Pro 2, no ABI bump)
+
+- Settings, "Double press" offers actions after "Off": Flashlight, Play / Pause, Do not disturb, Find my phone
+  (`layout::DOUBLE_ACTIONS`). `dbl.cfg`'s first byte is then `0x80 + i` in place of a slot; the stub does the action
+  itself (`fw/wp2-stub/src/key.rs`). The two without a screen answer with a buzz: one pulse, two for do-not-disturb off.
+- An app started by a double press gets `SHORTCUT` (16) as its first event. An app with one main action can do it at
+  once.
+
+## Other apps on a face (next loader, no ABI bump)
+
+For a watch face or a page that shows other apps' values.
+
+- `Api::app_widget(slot) -> Option<AppWidget>`: what the app in `slot` (0..24) last put on its widget card: `name()`, the
+  package name, and `value()`, (caption, value). Read from NAND at the call: once a minute, not per frame. The value is
+  as old as the app's last run or the phone's last PUSH. Store the name, not the slot: a reinstall moves it.
+- `Api::open_app(slot)`: opens that app, as a tap on its widget card does. Only from a face or a page (`-1`); `-95` on the
+  Watch 3 Pro. The crown goes back to the face.
+- Wire: `[0x25, 153, 0, 0]` with 153 payload bytes, the first one the slot; the loader overwrites them with the name (24
+  bytes, NUL-padded), the record's length and the record (`docs/widget-push.md`); `-2` no app there. `[0x26, 1, 0, 0,
+  slot]` opens. `-22` on an older loader.
 
 ## The back swipe off (SDK only)
 

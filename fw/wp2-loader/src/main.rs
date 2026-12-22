@@ -57,7 +57,7 @@ mod view {
     use core::ffi::c_void;
     use core::ptr::addr_of_mut;
     use core::sync::atomic::Ordering;
-    use crate::plat::map_key; use wp2_core::events::{escape_due, Event, AOD, BUTTON, CROWN, TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP};
+    use crate::plat::map_key; use wp2_core::events::{escape_due, Event, AOD, BUTTON, CROWN, SHORTCUT, TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP};
     use wp2_core::pkg::{F_FACE, F_PAGE, F_WIDGET};
     use crate::plat::stock::KEY_BACK;
 
@@ -401,7 +401,15 @@ mod view {
         }
         if m.pick {
             // ponytail: pops on every tap, a second tap before the pop writes again
-            set_double(m.entries.get(row).copied().flatten().as_ref());
+            use wp2_core::layout::{DOUBLE_ACTION, DOUBLE_ACTIONS};
+            let action = row.wrapping_sub(menu::PICK_OFF + 1);
+            match m.entries.get(row).copied().flatten() {
+                Some(e) => {
+                    let name = menu::name_text(&e);
+                    set_double(Some((e.slot, &name[..name.iter().position(|&b| b == 0).unwrap_or(name.len())])));
+                }
+                None => set_double(DOUBLE_ACTIONS.get(action).map(|&n| (DOUBLE_ACTION + action as u8, n))),
+            }
             return back_later();
         }
         let Some(entry) = m.entries.get(row).copied().flatten() else { return };
@@ -431,6 +439,8 @@ mod view {
     fn launch_widget(m: &mut Menu) {
         use wp2_core::layout::{LAUNCH_BACK, LAUNCH_SHEET};
         let raw = core::mem::take(&mut crate::plat::stub_ram().launch);
+        // the bytes are the stub's from 36 on
+        let shortcut = crate::plat::stub_ram().version() >= 36 && core::mem::take(&mut crate::plat::stub_ram().shortcut) == 1;
         let want = raw & !(LAUNCH_BACK | LAUNCH_SHEET);
         m.back = raw & LAUNCH_BACK != 0;
         if want == wp2_core::layout::LAUNCH_SHELL {
@@ -448,7 +458,12 @@ mod view {
         }
         m.launched = row;
         match app::launch(want - 1) {
-            Ok(()) => show_app(true),
+            Ok(()) => {
+                show_app(true);
+                if shortcut {
+                    app::QUEUE.push(Event { kind: SHORTCUT, ..Event::default() });
+                }
+            }
             Err(code) => fail(row, code),
         }
     }
@@ -650,15 +665,15 @@ mod view {
         ok.then_some(b[0])
     }
 
-    fn set_double(e: Option<&menu::Entry>) {
+    // the byte (a slot or DOUBLE_ACTION + i) and the name for the Settings row; None = "Off"
+    fn set_double(pick: Option<(u8, &[u8])>) {
         use crate::plat::fs;
         fs::unlink(wp2_core::layout::DOUBLE_PATH);
         let mut f: fs::File = [0; 0x2C];
-        if let Some(e) = e.filter(|_| fs::open(&mut f, wp2_core::layout::DOUBLE_PATH, fs::WRITE | fs::CREATE) >= 0) {
-            let name = menu::name_text(e);
-            let len = name.iter().position(|&b| b == 0).unwrap_or(name.len()).min(24);
+        if let Some((byte, name)) = pick.filter(|_| fs::open(&mut f, wp2_core::layout::DOUBLE_PATH, fs::WRITE | fs::CREATE) >= 0) {
+            let len = name.len().min(24);
             let mut rec = [0u8; 26];
-            rec[0] = e.slot;
+            rec[0] = byte;
             rec[1..1 + len].copy_from_slice(&name[..len]);
             fs::write(&mut f, &rec[..len + 2]);
             fs::close(&mut f);

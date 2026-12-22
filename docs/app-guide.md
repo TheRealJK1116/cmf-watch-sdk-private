@@ -501,6 +501,8 @@ One blob of at most `STORE_MAX = 4096` bytes per slot, in `/NAND:/wp2apps/<slot>
 | `motion() -> Option<Motion>` | the latest batch, `None` without either sensor or on an older loader | up to 5 `samples()` at 25 a second, oldest first: `accel` in mg, `gyro` in 0.1 °/s (`sdk/examples/motion-probe`) |
 | `steps() -> Option<Steps>` | `today` and `goal`, `None` on an older loader and on a Watch 3 Pro | Today's step count, read when called (once a minute is plenty). Personal data. `docs/abi-1.4.md`, "Steps" |
 | `alarm(delay_ms: u32) -> i32` | `0`; `-1` over 24 days; `-95` stub before 28, Watch 3 Pro; `-22` older loader | The app's one alarm, 0 = none. Wakes the watch, starts the app if it does not run, and gives it `ALARM`. Lost on a reboot. Example: `timer`. `docs/abi-1.4.md`, "Alarms" |
+| `app_widget(slot: u8) -> Option<AppWidget>` | `None`: no app there, older loader | Another app's widget card (name, caption, value), for a face or a page. `docs/abi-1.4.md`, "Other apps on a face" |
+| `open_app(slot: u8) -> i32` | `0`; `-1` not a face or page; `-95` Watch 3 Pro; `-22` older loader | Opens that app from a face or a page |
 | `notify(title: &str, text: &str) -> i32` | `0`; `-11` within 5 s of the last; `-22` empty title or older loader; `-95` Watch 3 Pro | A notification as the phone's: popup, vibration, an entry in the list. Covers the app (`PAUSE`) |
 | `keep_screen_on(on: bool)` | – | Records the wish; the next UI tick takes or drops the stock wake lock. Held only while the app runs and is not paused; dropped on pause, exit, crash, force stop and view delete; taken again on resume. Costs display power: hold it with a deadline (herdr-agents: 20 s after a buzz) |
 
@@ -604,6 +606,9 @@ An app can also be the watch face itself (stub 27, Cinder and FMC).
 - It runs as a page does, in the clock view (16): `api.on_page()` is `true`, the crown press and the button stay with
   the watch, swiping to the cards gives `PAUSE`, back `RESUME`. Every stock way home (the crown press, return to face,
   waking up) lands on it.
+- With an app page next to it (another app's, or its own) only the one on screen runs (stub 35): a swipe between them
+  stops one and starts the other from scratch, so keep state in the app's data. Until it has the focus, a page shows
+  black. Before stub 35 the page took the loader and the face stayed black.
 - Deleting the app gives the stock face back; so does a missing package or a loader that does not load.
 - A face that ends with an error starts again; the third time in a row within 65 s gives the stock face back. So does a
   face that takes the watch down: once in its first 3 s, or three boots in a row before its 65th second. A page is not

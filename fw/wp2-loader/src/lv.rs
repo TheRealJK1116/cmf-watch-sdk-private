@@ -275,6 +275,10 @@ pub fn tick() {
     } else if lvcmd::steps(buf) {
         // the record lies in the app block (checked in submit): its payload is the app's to overwrite
         steps(unsafe { (p as *mut u8).add(4) })
+    } else if let Some(slot) = lvcmd::app_widget(buf) {
+        crate::svc::app_widget(slot, unsafe { core::slice::from_raw_parts_mut((p as *mut u8).add(4), lvcmd::APP_WIDGET_LEN) })
+    } else if let Some(slot) = lvcmd::app_open(buf) {
+        crate::svc::app_open(slot)
     } else {
         run(buf)
     };

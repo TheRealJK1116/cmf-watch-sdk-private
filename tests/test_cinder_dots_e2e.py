@@ -75,6 +75,11 @@ class CinderDotsTest(unittest.TestCase):
             spots(emu, "7-control-centre")
             self.assertEqual(shown(), (0, False))
 
+            # both post frames; an interrupt puts 104 more bytes on the stack (40 were left of displayworkq's 1152 once,
+            # and the watch rebooted now and then)
+            free = [harness.free_stack(emu, t) for t in (harness.DISPLAYWORKQ, harness.LVGLWORKQ)]
+            print("free stack", free)
+            self.assertGreater(min(free), 128, "displayworkq, lvglworkq")
             uart = emu.uart()
             self.assertNotIn("FATAL", uart.upper())
             self.assertEqual(uart.count("*** Booting Zephyr"), 1, "guest rebooted")

@@ -68,6 +68,12 @@ MSG_DETAIL_TITLE_WRAP = (0x10072CA4, bytes.fromhex("4b1c4ff6fe711940"), bytes.fr
 ANCS_TITLE_COPY_CALL = 0x100530E8
 ANCS_REQ_ATTRS_CALL, STOCK_ANCS_WRITE_CP = 0x100536D6, 0x10053598
 ANCS_DS_NOTIFY_CALL, STOCK_ANCS_DS_NOTIFY = 0x100533D0, 0x10052A64
+# header version 18 adds the message popup's open and its buzz (fw/wp2-stub/src/notes.rs)
+STUB_HEADER_V18 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIIIIIIII3II5I2I")
+NOTE_SITES = (
+    (0x100D7496, 0x100E58D0),  # the popup's open
+    (0x100E595A, 0x100E08B8),  # its vibration
+)
 AOD_CALL, STOCK_AOD_ENTER = 0x1005E13C, 0x100677C0
 # header version 12 adds the launcher's key callback (fw/wp2-stub/src/key.rs): the literal it registers with
 # ui_manager_register_callback(3, …) at 0x1005DEAC (docs/recon.md "Launcher key handler"); and setlist_view's layout
@@ -496,22 +502,22 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
               6: STUB_HEADER_V6, 7: STUB_HEADER_V7, 8: STUB_HEADER_V8, 9: STUB_HEADER_V9,
               10: STUB_HEADER_V10, 11: STUB_HEADER_V11, 12: STUB_HEADER_V12,
               13: STUB_HEADER_V13, 14: STUB_HEADER_V14,
-              15: STUB_HEADER_V15, 16: STUB_HEADER_V16, 17: STUB_HEADER_V17}.get(version, STUB_HEADER)
+              15: STUB_HEADER_V15, 16: STUB_HEADER_V16, 17: STUB_HEADER_V17, 18: STUB_HEADER_V18}.get(version, STUB_HEADER)
     magic, version, boot, ble, view_proc, view_name, applist, widget, *rest = header.unpack_from(stub)
     guard = rest[:5]
     types, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, gesture, push, face, \
         refuse, refused, aod, key, settings, face_presenter, emoji_rom, \
-        *ble_disconn, post, msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify = \
-        (*rest[5:], *(0,) * 29)[:29]
+        *ble_disconn, post, msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify, \
+        popup, buzz = (*rest[5:], *(0,) * 31)[:31]
     if emoji_rom:
         raise ValueError("bad stub header: emoji_rom is set by add_emoji")
     base = APP_VBASE + STUB_OFFSET
     hooks = (ble, applist, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, push, face,
              refuse, aod, key, settings, face_presenter, *ble_disconn, post,
-             msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify)
+             msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify, popup, buzz)
     code = (boot, view_proc) + tuple(p for p in hooks if p)
     code += tuple(guard)
-    if (magic != b"WP2S" or version not in range(1, 18) or not all(p & 1 for p in code)
+    if (magic != b"WP2S" or version not in range(1, 19) or not all(p & 1 for p in code)
             or not all(base <= p & ~1 < base + len(stub) for p in (*code, view_name))):
         raise ValueError("bad stub header")
     if gesture:
@@ -600,7 +606,7 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
         put(out, KEY_LITERAL, struct.pack("<I", STOCK_KEY), struct.pack("<I", key))
     if settings:
         put(out, SETTINGS_LAYOUT, struct.pack("<I", STOCK_SETTINGS_LAYOUT), struct.pack("<I", settings))
-    for (at, stock), hook in zip(BLE_DISCONN_SITES, ble_disconn):
+    for (at, stock), hook in zip(BLE_DISCONN_SITES + NOTE_SITES, (*ble_disconn, popup, buzz)):
         if hook:
             put(out, at, thumb_bl(at, stock), thumb_bl(at, hook & ~1))
     if msg_copy_title:
