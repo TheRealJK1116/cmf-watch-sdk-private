@@ -28,7 +28,7 @@ STUB_HEADER_V3 = struct.Struct("<4sIIIIIII5I5I")
 STUB_HEADER_V4 = struct.Struct("<4sIIIIIII5I5II")
 # header version 5 adds the Grid View layout (fw/wp2-stub/src/applist.rs)
 STUB_HEADER_V5 = struct.Struct("<4sIIIIIII5I5III")
-# header version 6 adds the emoji pack's font open (fw/wp2-stub/src/emoji.rs, docs/emoji.md)
+# header version 6 adds the emoji font's open (fw/wp2-stub/src/emoji.rs, docs/emoji.md)
 STUB_HEADER_V6 = struct.Struct("<4sIIIIIII5I5IIII")
 # header version 7 adds the card list read (fw/wp2-stub/src/card.rs) and the deleted views' proc (view.rs), 0 = none
 STUB_HEADER_V7 = struct.Struct("<4sIIIIIII5I5IIIIII")
@@ -405,7 +405,7 @@ def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, re
     (HOG_PRINT); no_message_popup: the stock keeps phone messages in its list but opens no popup for them (figOS shows
     them itself); blob: (address, bytes) put on NOR at that address after everything else, read in place (figOS's
     fonts); res_e_version: app.bin expects res_e at this version (res_e_version(), figOS's own res_e);
-    emoji: a font (wp2apps.emoji.build) the stub serves when no pack is installed (add_emoji)."""
+    emoji: a font (wp2apps.emoji.build) the stub serves in place of the stock one (add_emoji)."""
     if _verify and not hashlib.sha256(app).hexdigest().startswith(STOCK_SHA256_PREFIX):
         raise ValueError("not the stock JX402 1.0.0.73 app.bin (sha256 mismatch)")
     if stub is not None and not reserve:
@@ -702,8 +702,8 @@ def add_stub_wp3(out: bytearray, stub: bytes) -> None:
 
 def add_emoji(out: bytearray, font: bytes) -> None:
     """Appends the font as a ROM (wp2apps.emoji.rom) and points the stub header's emoji_rom at it; the stub (header
-    version 14) hands it to the stock reader when no pack is installed (docs/emoji.md "Built in")."""
-    from . import emoji  # ponytail: emoji imports install, which imports this module
+    version 14) hands it to the stock reader (docs/emoji.md)."""
+    from . import emoji  # the parameter of patch() has the name
     if struct.unpack_from("<I", out, STUB_OFFSET + 4)[0] < 14:
         raise ValueError("built-in emoji need stub header version 14")
     out += bytes(-len(out) % 4)
