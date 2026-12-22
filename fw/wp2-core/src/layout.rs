@@ -49,7 +49,7 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 18 = the previous screen under the back swipe, the page cut to its circle (underlay.rs)
 // 19 = Cinder: a new screen opened by a tap slides in from the right over the old one (open.rs); stub header
 //      version 9
-// 20 is left to another change (BLE disconnect vibration)
+// 20 was never released
 // 21 = Watch 3 Pro: a row per installed app first in the stock app list (firmwares/fmc/wp3-stub applist.rs); the
 //      Watch Pro 2 stub is unchanged
 // 22..24 are left to open changes (Watch 3 Pro widgets and pages; the code widget)
@@ -64,7 +64,9 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 29 = 24 app slots on the Watch Pro 2 too: pages on views 0xF8..0x10F, PUSH for 16..23 (StubRam::push_at_hi)
 // 30 = built-in emoji: with no pack installed the reader gets the firmware's own font from flash (emoji_rom,
 //      docs/emoji.md "Built in"); stub header version 14
-pub const STUB_VERSION: u32 = 30;
+// 31 = BLE disconnect alert: a buzz and a notification when the phone goes, for the owner who turned it on in the
+//      disconn-alert app (its file /NAND:/wp2apps/<slot>_d_on, ble.rs), not under do-not-disturb; stub header version 15
+pub const STUB_VERSION: u32 = 31;
 // this build's stub takes every model's slot count
 const _: () = assert!(STUB_VERSION >= crate::model::WP2.slots_stub && STUB_VERSION >= crate::model::WP3.slots_stub);
 // INFO for this slot answers the stub's version instead of a package header; an older stub answers BadRequest
@@ -271,6 +273,8 @@ pub struct StubRam {
     pub alarm_told: core::sync::atomic::AtomicU32,
     // stub 29: push_at for slots 16..23
     pub push_at_hi: [[u32; 2]; (SLOTS_MAX - SLOTS_STUB8) as usize],
+    // stub 31: tick (ms | 1) of the last BLE disconnect alert, for 4-second debounce across the 3 hooks (ble.rs)
+    pub disconn_tick: u32,
 }
 
 pub const NO_FACE: u8 = 0xFF;

@@ -443,6 +443,9 @@ can't be read back. So the stub answers its own release:
 - Stub 29 (no ABI bump): 24 slots on the Watch Pro 2 as well ("24 app slots on the Watch Pro 2" below).
 - Stub 30 (no ABI bump): built-in emoji (`docs/emoji.md`, "Built in"). Stub header version 14 adds `emoji_rom`. Order:
   the OTA only.
+- Stub 31 (no ABI bump): an alert when the phone disconnects (a double buzz and a "Bluetooth" notification, not under
+  do-not-disturb), off until the `disconn-alert` example turns it on with its file `d_on`. Stub header version 15 adds
+  the three hooks of the stock's disconnect paths (`fw/wp2-stub/src/ble.rs`). Order: the OTA only.
 
 ## 16 app slots (stub 8, loader of 2026-11-19, no ABI bump)
 
