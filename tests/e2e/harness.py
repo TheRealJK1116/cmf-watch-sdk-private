@@ -26,6 +26,8 @@ AWAKE_PTR = 0x38037D14
 OS_MUTEX_LOCK = 0x101BE219
 CURRENT_THREAD = 0x380445B8  # _kernel.cpus[0].current; k_thread name at +0x78 (docs/recon.md)
 OPEN_VIEW = 0x101898BD
+LVGLWORKQ, DISPLAYWORKQ = 0x38014EA8, 0x38010FB0  # their k_thread
+STACK_INFO = 0x9C  # k_thread stack_info: start, size
 FS_FIND_MOUNT = 0x10106FA1
 FS_OPEN, FS_CLOSE, FS_WRITE, FS_SEEK, FS_SYNC = 0x10107031, 0x101071E1, 0x10107295, 0x101072F1, 0x101073A5
 FS_READ = 0x10107239
@@ -242,15 +244,17 @@ class Emu:
             f.flush()
             self.gdb(f"restore {f.name} binary {addr:#x}")
 
-    def call(self, fn: int, *args: int, thread: bytes = b"ui_s") -> int:
+    def call(self, fn: int, *args: int, thread: bytes = b"") -> int:
         """Runs fn(*args) in the next thread that enters os_mutex_lock: a plain stop may land in an ISR or
         the idle thread, where stock code that takes a mutex panics (docs/recon.md). `thread`: the first
-        4 bytes of the name of the thread to wait for (fs calls overflow small stacks such as displayworkq; OPEN_VIEW
-        in lvglworkq waits for that thread itself, forever)."""
+        4 bytes of the name of the thread to wait for (fs calls overflow small stacks such as displayworkq)."""
+        if fn == OPEN_VIEW:
+            thread = b"ui_s"  # in lvglworkq it waits for that thread itself, forever
         # ponytail: that thread may hold another lock; fine for the short calls the tests make
         regs = [f"r{i}" for i in range(13)] + ["sp", "lr", "pc", "xpsr"]
         spin = STUB_RAM + 0xE00
-        only = f" if *(unsigned *)(*(unsigned *){CURRENT_THREAD:#x} + 0x78) == {int.from_bytes(thread, 'little'):#x}"
+        only = f" if *(unsigned *)(*(unsigned *){CURRENT_THREAD:#x} + 0x78) == {int.from_bytes(thread, 'little'):#x}" \
+            if thread else ""
         out = self.gdb(f"tbreak *{OS_MUTEX_LOCK & ~1:#x}{only}", "continue",
                        *(f"set $saved_{r} = ${r}" for r in regs),
                        f"set *(unsigned short *){spin:#x} = 0xe7fe",
@@ -325,6 +329,13 @@ def heap(emu: Emu) -> tuple[int, int]:
     if steps >= 4096:
         raise RuntimeError("free list does not end")
     return free, biggest
+
+
+def free_stack(emu: Emu, thread: int) -> int:
+    """Bytes of the k_thread's stack that were never used (the kernel fills it with 0xAA; the sentinel is below)."""
+    start, size = struct.unpack("<2I", emu.peek(thread + STACK_INFO, 8))
+    stack = emu.peek(start, size)[4:]
+    return len(stack) - len(stack.lstrip(b"\xaa"))
 
 
 def settle(emu: Emu, timeout: float = 60) -> tuple[int, int]:

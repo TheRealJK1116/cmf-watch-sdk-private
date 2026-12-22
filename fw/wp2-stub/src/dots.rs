@@ -2,7 +2,11 @@
 //! manager's one `bl` of display_composer_post at `wp2_post`. While the face's pages move, and dots::HOLD after, it
 //! adds a layer on top of them: the pages' own pixels at 6 o'clock with the dots drawn over (wp2_core::dots). The
 //! composer takes 3 layers and two pages are 2, so nothing else on the screen changes. An lv_timer asks for the frames
-//! of the fade, when the pages rest and nothing else does. All of it runs on the UI thread (lvglworkq).
+//! of the fade, when the pages rest and nothing else does.
+//!
+//! Frames are posted on lvglworkq and on displayworkq, both of which preempt ui_service, where LVGL and its timers run.
+//! So the memory and the timer are made and freed on ui_service (`prepare`, `tick`), and a post only draws. Its stack
+//! is small: displayworkq has 1152 bytes, the stock's own way to the panel uses about 870 of them (hence with_dots).
 
 use core::ffi::c_void;
 use core::mem::transmute;
@@ -93,25 +97,34 @@ fn pages() -> Option<(i32, i32)> {
     None
 }
 
-/// Replaces `bl display_composer_post` at 0x1018D0BE.
-pub extern "C" fn wp2_post(layers: *const Layer, count: u32, flags: u32) -> i32 {
-    let post = stock!(POST, fn(*const Layer, u32, u32) -> i32);
+/// Replaces `bl display_composer_post` at 0x1018D0BE. Nothing of ours but this frame is on the stack below the stock's.
+pub extern "C" fn wp2_post(layers: *mut Layer, count: u32, flags: u32) -> i32 {
+    let more = u32::from(with_dots(layers, count));
+    // the stock fills its array of 3 from the end, so there is room before `layers`
+    let layers = layers.wrapping_sub(more as usize);
+    stock!(POST, fn(*const Layer, u32, u32) -> i32)(layers, count + more, flags)
+}
+
+/// Moves the layers one place down in the stock's array and puts the dots on top. False: nothing is changed.
+#[inline(never)]
+fn with_dots(layers: *mut Layer, count: u32) -> bool {
     let ram = stub_ram();
     let place = pages();
     ram.dots.seen(place.map(|p| p.1), now());
     let n = count as usize;
     if (ram.dots_drawn == 0 && !ram.dots.showing()) || n == 0 || n > LAYERS {
-        return post(layers, count, flags);
+        return false;
     }
     let under = unsafe { core::slice::from_raw_parts(layers, n) };
     if let Some((of, pos)) = place {
-        if n < LAYERS && ram.dots.alpha != 0 && ready(ram, of) {
+        if n < LAYERS && ram.dots.alpha != 0 && ram.dots_block != 0 && i32::from(ram.dots_n) == of {
             if let Some(top) = draw(ram, under, pos) {
                 ram.dots_drawn = 1;
-                let mut all = [NONE; LAYERS];
-                all[..n].copy_from_slice(under);
-                all[n] = top;
-                return post(all.as_ptr(), count + 1, flags);
+                unsafe {
+                    core::ptr::copy(layers, layers.sub(1), n);
+                    layers.add(n - 1).write(top);
+                }
+                return true;
             }
         }
     }
@@ -121,7 +134,7 @@ pub extern "C" fn wp2_post(layers: *const Layer, count: u32, flags: u32) -> i32 
     if b[0] <= x && b[1] <= y && b[2] >= x + w - 1 && b[3] >= y + h - 1 {
         ram.dots_drawn = 0;
     }
-    post(layers, count, flags)
+    false
 }
 
 /// The area the layers cover together (the stock posts one area, made of them).
@@ -132,10 +145,16 @@ fn bounds(layers: &[Layer]) -> [i32; 4] {
     })
 }
 
-/// The buffers, the mask and the timer for `n` pages. False without the memory: no dots, the pages move as before.
-fn ready(ram: &mut StubRam, n: i32) -> bool {
+/// A drag moved (swipe.rs, ui_service): the buffers, the mask and the timer, if the face's pages are off their place.
+/// Without the memory there are no dots, the pages move as before.
+pub fn prepare() {
+    let Some((n, pos)) = pages() else { return };
+    if pos % W == 0 {
+        return;
+    }
+    let ram = stub_ram();
     if ram.dots_block != 0 && i32::from(ram.dots_n) != n && !release(ram) {
-        return false; // the card list changed while they showed: the composer still has the old ones
+        return; // the card list changed while they showed: the composer still has the old ones
     }
     if ram.dots_timer == 0 {
         ram.dots_timer = stock!(LV_TIMER_CREATE, fn(extern "C" fn(*mut u8), u32, *mut c_void) -> *mut u8)(
@@ -144,7 +163,7 @@ fn ready(ram: &mut StubRam, n: i32) -> bool {
             core::ptr::null_mut(),
         ) as u32;
         if ram.dots_timer == 0 {
-            return false; // nothing would take them off again
+            return; // nothing would take them off again
         }
     }
     if ram.dots_block == 0 {
@@ -152,7 +171,7 @@ fn ready(ram: &mut StubRam, n: i32) -> bool {
         let len = (w * h) as usize;
         let block = heap::alloc(RES, (HEAD + len * (2 * 2 + 2)) as u32, 0x40);
         if block.is_null() {
-            return false;
+            return;
         }
         for i in 0..2 {
             stock!(BUF_INIT, fn(*mut u8, u32, u32, u32, u32, u32, *mut u8) -> i32)(
@@ -166,9 +185,9 @@ fn ready(ram: &mut StubRam, n: i32) -> bool {
             );
         }
         dots::mask(n, unsafe { core::slice::from_raw_parts_mut(block.add(HEAD + 4 * len) as *mut Px, len) });
-        (ram.dots_block, ram.dots_n) = (block as u32, n as u8);
+        ram.dots_n = n as u8;
+        ram.dots_block = block as u32; // last: a post may come at any time
     }
-    true
 }
 
 /// Only our own reference is left on buffer `i`: no frame of the composer's queue shows it.
@@ -179,16 +198,24 @@ fn idle(ram: &StubRam, i: u32) -> bool {
 /// Gives the block back; false while the composer has a buffer of it.
 fn release(ram: &mut StubRam) -> bool {
     if ram.dots_block != 0 {
-        if !idle(ram, 0) || !idle(ram, 1) {
+        // a post may take a buffer between the look and the 0
+        unsafe { core::arch::asm!("cpsid i") };
+        let block = ram.dots_block;
+        let free = idle(ram, 0) && idle(ram, 1);
+        if free {
+            ram.dots_block = 0;
+        }
+        unsafe { core::arch::asm!("cpsie i") };
+        if !free {
             return false;
         }
-        unsafe { heap::free(RES, ram.dots_block as *mut u8) };
-        ram.dots_block = 0;
+        unsafe { heap::free(RES, block as *mut u8) };
     }
     true
 }
 
 /// The dots over what `under` (bottom first) shows at their place, as a layer.
+#[inline(never)]
 fn draw(ram: &mut StubRam, under: &[Layer], pos: i32) -> Option<Layer> {
     let n = i32::from(ram.dots_n);
     let (x0, y0, w, h) = dots::area(n);
