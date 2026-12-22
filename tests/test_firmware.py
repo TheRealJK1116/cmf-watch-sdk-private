@@ -36,7 +36,7 @@ BUILT_STUB = paths.ROOT / "target/wp2-stub.bin"
 def fake_stub(boot=0x1025A0A1, ble=0x1025A0C1, view_proc=0x1025A0E1, view_name=0x1025A100, applist=0, widget=0,
               entry=None, guard=None, types=None,
               proc_list=None, image_cf=None, image_unpack=None, source=None, wake=None, grid=None, emoji=None,
-              cards_read=None, gone=None, gesture=None, push=None, ble_disconn=None, post=None):
+              cards_read=None, gone=None, gesture=None, push=None, ble_disconn=None, post=None, msg_hooks=None):
     """entry: a widget registry entry placed at WIDGET_AT; guard: a header version 2 with those five hooks; types: a
     header version 3 with that procedural widget table, placed at TYPES_AT; proc_list: its image list hook;
     image_cf, image_unpack: the image loader's hooks; source: the data source hook; wake: a header version 4 with the
@@ -44,7 +44,10 @@ def fake_stub(boot=0x1025A0A1, ble=0x1025A0C1, view_proc=0x1025A0E1, view_name=0
     open; cards_read, gone: a header version 7 with the card list read and the deleted views' proc (0 = none);
     gesture: a header version 8 with the gesture table's address (0 = none); push: a header version 9 with the open
     animation's push hook (0 = none); ble_disconn: a header version 15 with the 3 BLE disconnect alert hooks (0 = none);
-    post: a header version 16 with the composer's post hook (0 = none)."""
+    post: a header version 16 with the composer's post hook (0 = none); msg_hooks: a header version 17 with the 5
+    notification/ANCS hooks (0 = none)."""
+    if msg_hooks is not None:
+        post = post or 0
     if post is not None:
         ble_disconn = ble_disconn or (0,) * 3
     fields = (boot, ble, view_proc, view_name, applist, widget)
@@ -71,6 +74,8 @@ def fake_stub(boot=0x1025A0A1, ble=0x1025A0C1, view_proc=0x1025A0E1, view_name=0
         fields, version = fields + (0,) * 8 + tuple(ble_disconn), 15
     if post is not None:
         fields, version = fields + (post,), 16
+    if msg_hooks is not None:
+        fields, version = fields + tuple(msg_hooks), 17
     stub = bytearray(b"WP2S" + struct.pack(f"<I{len(fields)}I", version, *fields) + bytes(0x100 if types is None else 0x200))
     if types is not None:
         at = TYPES_AT - 0x1025A080
@@ -181,12 +186,19 @@ def synthetic_app():
     for lit in firmware.PROC_TYPES_LITERALS:
         struct.pack_into("<I", app, lit - 0x10000000, firmware.PROC_TYPES)
     app[SOURCE_UNKNOWN - 0x10000000:SOURCE_UNKNOWN - 0x10000000 + 4] = MVN_R0_15
+    for at, old, _ in (firmware.MSG_BODY_OFF_FIX, firmware.MSG_BLE_TITLE_LIMIT, firmware.MSG_DETAIL_TITLE_WRAP):
+        app[at - 0x10000000:at - 0x10000000 + len(old)] = old
     struct.pack_into("<I", app, firmware.APPLIST_LAYOUT - 0x10000000, firmware.STOCK_APPLIST_LAYOUT)
     for at, target in ((firmware.BOOT_CALL, firmware.STOCK_HEAP_INIT), (firmware.BLE_CALL, firmware.STOCK_BLE_READ),
                        *((at, target) for at, target, _ in firmware.GUARD_WP2),
                        (PROC_LIST_CALL, STOCK_IMAGE_LIST), *((c, STOCK_IMAGE_CF) for c in IMAGE_CF_CALLS),
                        (IMAGE_UNPACK_CALL, STOCK_IMAGE_UNPACK), (WAKE_CALL, STOCK_RESUME),
-                       *firmware.BLE_DISCONN_SITES):
+                       *firmware.BLE_DISCONN_SITES,
+                       (firmware.MSG_TITLE_COPY_CALL, firmware.STOCK_MEMCPY),
+                       (firmware.MSG_BODY_COPY_CALL, firmware.STOCK_MEMCPY),
+                       (firmware.ANCS_TITLE_COPY_CALL, firmware.STOCK_MEMCPY),
+                       (firmware.ANCS_REQ_ATTRS_CALL, firmware.STOCK_ANCS_WRITE_CP),
+                       (firmware.ANCS_DS_NOTIFY_CALL, firmware.STOCK_ANCS_DS_NOTIFY)):
         app[at - 0x10000000:at - 0x10000000 + 4] = firmware.thumb_bl(at, target)
     return app
 
@@ -1031,6 +1043,21 @@ class FirmwareTest(unittest.TestCase):
         firmware.add_stub(skipped, fake_stub(ble_disconn=(0, 0, 0)))
         for at, stock in firmware.BLE_DISCONN_SITES:
             self.assertEqual(skipped[at - 0x10000000:at - 0x10000000 + 4], firmware.thumb_bl(at, stock))
+
+    def test_msg_and_ancs_hooks_patched(self):
+        hooks = (0x1025A101, 0x1025A111, 0x1025A121, 0x1025A131, 0x1025A141)
+        out = synthetic_app()
+        firmware.add_stub(out, fake_stub(msg_hooks=hooks))
+        for at, _, new in (firmware.MSG_BODY_OFF_FIX, firmware.MSG_BLE_TITLE_LIMIT, firmware.MSG_DETAIL_TITLE_WRAP):
+            self.assertEqual(out[at - 0x10000000:at - 0x10000000 + len(new)], new)
+        for at, hook in zip((firmware.MSG_TITLE_COPY_CALL, firmware.MSG_BODY_COPY_CALL,
+                             firmware.ANCS_TITLE_COPY_CALL, firmware.ANCS_REQ_ATTRS_CALL,
+                             firmware.ANCS_DS_NOTIFY_CALL), hooks):
+            self.assertEqual(out[at - 0x10000000:at - 0x10000000 + 4], firmware.thumb_bl(at, hook & ~1))
+        skipped = synthetic_app()
+        firmware.add_stub(skipped, fake_stub(msg_hooks=(0, 0, 0, 0, 0)))
+        for at, old, _ in (firmware.MSG_BODY_OFF_FIX, firmware.MSG_BLE_TITLE_LIMIT, firmware.MSG_DETAIL_TITLE_WRAP):
+            self.assertEqual(skipped[at - 0x10000000:at - 0x10000000 + len(old)], old)
 
     def test_stage_nor_too_big(self):
         with self.assertRaises(ValueError):

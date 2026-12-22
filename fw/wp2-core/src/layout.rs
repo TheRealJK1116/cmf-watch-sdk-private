@@ -72,7 +72,9 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 33 = Cinder: page dots at 6 o'clock while the face's pages move and 2 s after (fw/wp2-stub/src/dots.rs), stub header
 //      version 16. Every firmware: emoji packs are gone, EMOJI_SLOT answers BadRequest and a pack left on the watch is
 //      deleted at boot (emoji.rs)
-pub const STUB_VERSION: u32 = 33;
+// 34 = iOS ANCS & stock notification fixes: UTF-8 safe title/body copy, body offset fix, multi-chunk title
+//      overwrite guard, ANCS attribute length clamping and multi-packet reassembly (msg.rs); stub header version 17
+pub const STUB_VERSION: u32 = 34;
 // this build's stub takes every model's slot count
 const _: () = assert!(STUB_VERSION >= crate::model::WP2.slots_stub && STUB_VERSION >= crate::model::WP3.slots_stub);
 /// the Watch 3 Pro's first stub with widget cards and app pages (the loader's sheet offers them from this one on)
