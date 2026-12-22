@@ -31,7 +31,7 @@ class DisconnectTest(unittest.TestCase):
             def dropped():
                 mark, buzz = len(emu.uart()), len(emu.motor())
                 drop()
-                return "-> mid:261" in emu.uart()[mark:], len(emu.motor()) - buzz
+                return "reset_work mbx_id:261" in emu.uart()[mark:], len(emu.motor()) - buzz
 
             drop()  # the bind's own "Paired" popup is out of the way
             self.assertEqual(dropped(), (False, 0), "an alert nobody turned on")
