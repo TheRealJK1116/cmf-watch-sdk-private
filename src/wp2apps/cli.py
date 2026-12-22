@@ -5,9 +5,11 @@ import os
 from pathlib import Path
 import re
 import shutil
+import statistics
 import struct
 import sys
 import tempfile
+import time
 import zlib
 
 from bleak.exc import BleakError
@@ -226,6 +228,45 @@ def cmd_install(args):
     data = args.package.read_bytes()
     slot = asyncio.run(with_watch(args, lambda s: install.install(s, data, args.slot)))
     print(json.dumps({"installed": slot_name(slot)}))
+
+
+# the cell's resting voltage at 0, 10, .. 100 %: every tenth entry of the stock's table (app.bin 1.0.0.73 + 0x1FFE16)
+CELL_MV = (3390, 3641, 3700, 3740, 3775, 3830, 3900, 4000, 4102, 4215, 4312)
+
+
+def battery_percent(mv: float) -> float:
+    if mv >= CELL_MV[-1]:
+        return 100.0
+    i = max(0, sum(v <= mv for v in CELL_MV) - 1)
+    return max(0.0, 10 * (i + (mv - CELL_MV[i]) / (CELL_MV[i + 1] - CELL_MV[i])))
+
+
+def cmd_battery(args):
+    async def read():
+        transport = blegatt.gatt_over_ble(args.address) if args.address else h4.gatt_over_h4(args.hci_port)
+        async with transport as gatt:
+            session = link.Session()
+            await session.attach(gatt)  # no key exchange, so no "Paired" popup and no lit screen
+            values = []
+            for _ in range(5):
+                reply = await session.at("AT GETBATLV")
+                if not (found := re.search(rb"GETBATLV:(\d+)mv", reply)):
+                    raise ValueError(f"unexpected battery reply {reply!r}")
+                values.append(int(found[1]))
+                await asyncio.sleep(0.5)
+            return statistics.median(values)
+    now, mv = time.time(), asyncio.run(read())
+    result = {"mv": mv, "percent": round(battery_percent(mv), 1)}
+    if args.log:
+        with args.log.open("a+") as log:
+            log.write(f"{now:.0f},{mv}\n")
+            log.seek(0)
+            t0, mv0 = map(float, log.readline().split(","))
+        hours = (now - t0) / 3600
+        if hours >= 1:
+            result |= {"hours": round(hours, 1),
+                       "percent_per_hour": round((battery_percent(mv0) - battery_percent(mv)) / hours, 2)}
+    print(json.dumps(result))
 
 
 def cmd_push(args):
@@ -480,6 +521,8 @@ def parser():
     for name, handler, help_ in (("install", cmd_install, "Install a package over BLE"),
                                  ("remove", cmd_remove, "Delete a slot and its app data"),
                                  ("list", cmd_list, "List installed packages"),
+                                 ("battery", cmd_battery, "The cell's voltage and charge; with --log also the drain "
+                                  "per hour (docs/battery.md)"),
                                  ("send", cmd_send, "Send one message to the running app (ABI 1.1)"),
                                  ("listen", cmd_listen, "Print the running app's messages as JSON lines"),
                                  ("play", cmd_play, "Stream an audio file to the Speaker app (16 kHz IMA ADPCM)"),
@@ -490,6 +533,8 @@ def parser():
         if name == "install":
             sub.add_argument("package", type=Path)
             sub.add_argument("--slot", type=slot_arg)
+        if name == "battery":
+            sub.add_argument("--log", type=Path, help="append to this file, one file per measured mode")
         if name == "remove":
             sub.add_argument("--slot", type=slot_arg, required=True)
         if name == "push":
