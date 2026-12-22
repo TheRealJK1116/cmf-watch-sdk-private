@@ -2,6 +2,7 @@
 
 pub mod aes;
 pub mod accent;
+pub mod alarm;
 pub mod cards;
 pub mod chan;
 pub mod emoji;

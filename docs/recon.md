@@ -916,6 +916,21 @@ Other paths:
 Not yet tried on hardware: unlist (delete); a set while the watch is in face edit mode (`WFM in EditMode` suggests the
 handler waits for it); dropping the active face (the code takes the entry at `idx`, so pick another `idx`).
 
+## Period tasks
+
+The stock's own scheduler for work that must run in deep sleep (alarm clock, step and weather updates). Stub 28 keeps one
+entry in it for the apps' alarms (`fw/wp2-stub/src/alarm.rs`). JX402 `1.0.0.73`.
+
+| What | Finding | Confidence |
+|---|---|---|
+| Table | `0x3800FC08`, 20 entries × `0x28` B: `+0` priv, `+4` process(now lo, now hi, entry), `+8` check(same) → due, `+0xC` timeout(same) → ms to the next run, -1 = none, `+0x10` period, `+0x18` u64 last run, `+0x20` flags (bit 0 used, 1 the counter's base, 2 run once now, 3 due) | high (static) |
+| Register | `0x101B9F08(ops *{process, check, timeout}, priv, period)` → `0x100E5EE0`: an entry with the same process is cleared and set again, then the runner is kicked. Any thread (no lock: the runner may look at a half-set entry, as with the stock's own) | high (emulator) |
+| Runner | work `0x100E5C58` on a work queue, not the UI thread: takes wake lock type 0, runs the due entries at priority 6, asks each for its timeout, sets the hardware alarm `ALARM8HZ_0` to the nearest (at most 300 s; `period_task_set_timeout_ms alarm_msec N` on UART) | high (static, emulator) |
+| Clock | `0x100E5B58()` → u64 ms from the PMU's 8 Hz counter, which runs in deep sleep | high (static) |
+| Interrupt | PMU notify 5 → `0x101212F8(dev)`, dev = `**0x100E5DDC` → the runner again. The emulator counts the 8 Hz clock but never raises the alarm (the stock's planned runs do not come either) | high (emulator) |
+| From a dark screen | a full wake lock (`0x101B59A8(id)`), then `OPEN_VIEW` from the runner: the view is laid out, `Exit S1`, `display blanking off` | high (emulator, S1); deep sleep not checked |
+| Message time | `0x100C148C()` → now as the message record has it (the ANCS parser `0x10052A64` writes it big-endian at `+2`); app type `0xFF` = an app without its own icon | high (static) |
+
 ## App crashes
 
 `fw/wp2-loader/src/crash.rs`, loader only (no stub change). Before it, a CPU fault of an app rebooted the watch, and

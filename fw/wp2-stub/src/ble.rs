@@ -297,6 +297,7 @@ unsafe fn shift(p: *mut u8, len: usize, by: usize) {
 }
 
 fn drop_data(slot: u8) {
+    crate::alarm::wp2_alarm(slot, 0);
     // stub 27: a deleted face app leaves the face to the stock
     if crate::view::face_slot(false) == slot {
         fs::unlink(FACE_PATH);

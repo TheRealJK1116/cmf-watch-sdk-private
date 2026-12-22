@@ -60,7 +60,8 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 27 = an app as the watch face: the clock view's presenter is the stub's (view.rs wp2_face_presenter), which runs
 //      the loader with the app in /NAND:/wp2apps/face (FACE_PATH) or the stock face; its always-on display
 //      (view.rs wp2_aod); stub header version 13
-pub const STUB_VERSION: u32 = 27;
+// 28 = alarms for apps (fw/wp2-stub/src/alarm.rs, StubRam.alarm); the Watch 3 Pro stub is unchanged
+pub const STUB_VERSION: u32 = 28;
 // this build's stub takes the model's slot count
 const _: () = assert!(STUB_VERSION >= STUB_MODEL_SLOTS);
 // INFO for this slot answers the stub's version instead of a package header; an older stub answers BadRequest
@@ -257,6 +258,14 @@ pub struct StubRam {
     // stub 27: the app that is the watch face while the clock view (16) lives, from FACE_PATH at its PRELOAD; NO_FACE
     // = the stock face. The loader takes the slot from here when it runs in view 16 (cards.rs face_slot)
     pub face_app: u8,
+    // stub 28 (fw/wp2-stub/src/alarm.rs): its `extern "C" fn(slot, delay_ms)`, 0 on the Watch 3 Pro; alarm::due times
+    // per slot; when the screen's hold ends
+    pub alarm: u32,
+    pub alarms: [u32; SLOTS_STUB8 as usize],
+    pub alarm_light: u32,
+    // a bit per slot: due and not handed to its app yet; the user was told while another app ran (the loader)
+    pub alarm_due: core::sync::atomic::AtomicU32,
+    pub alarm_told: core::sync::atomic::AtomicU32,
 }
 
 pub const NO_FACE: u8 = 0xFF;
@@ -323,6 +332,8 @@ mod tests {
         assert_eq!(offset_of!(StubRam, open_ready), 0xC15);
         assert_eq!(offset_of!(StubRam, opens), 0xC20);
         assert_eq!(offset_of!(StubRam, open_ms), 0xC24);
+        // stub 28, read by tests/test_alarm_e2e.py
+        assert_eq!(offset_of!(StubRam, alarms), 0xC4C);
         assert!(size_of::<StubRam>() <= 0xE00);
     }
 

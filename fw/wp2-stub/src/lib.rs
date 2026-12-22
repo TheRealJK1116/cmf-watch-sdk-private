@@ -2,6 +2,7 @@
 //! The WP2 stub's hooks and modules. A firmware (`firmwares/<name>/wp2-stub`) is a thin binary that puts a
 //! `StubHeader` in `.header`: `HEADER` as is, or with some hooks replaced by its own.
 
+pub mod alarm;
 pub mod applist;
 pub mod ble;
 pub mod card;
@@ -144,6 +145,7 @@ extern "C" fn wp2_boot_c() {
     ram.kick_magic = wp2_core::layout::KICK_MAGIC;
     ram.stub_version = wp2_core::layout::STUB_VERSION;
     ram.version_magic = wp2_core::layout::VERSION_MAGIC;
+    ram.alarm = alarm::wp2_alarm as usize as u32;
 }
 
 #[panic_handler]

@@ -182,6 +182,14 @@ pub extern "C" fn submit(buf: *const u8, len: usize) -> i32 {
         crate::app::MOVES.store(on, Ordering::Release);
         return 0;
     }
+    #[cfg(not(feature = "wp3"))]
+    if let Some(r) = crate::alarm::request(sl) {
+        return r;
+    }
+    #[cfg(feature = "wp3")]
+    if matches!(sl.first(), Some(0x23 | 0x24)) {
+        return -95;
+    }
     // SENSOR (heart rate, GPS, motion) needs no LVGL: a canvas app sends it too, and it must not make the root
     if let Some((sensor, on)) = lvcmd::sensor(sl) {
         if sensor == wp2_core::gps::SENSOR_GPS {

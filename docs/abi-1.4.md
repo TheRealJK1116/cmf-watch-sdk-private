@@ -437,6 +437,9 @@ can't be read back. So the stub answers its own release:
   the loader sends the app `AOD` (delta 1 at screen-off, 0 at wake). The stock stops the UI timer some ms after
   screen-off, so in AOD every `present` and LVGL batch posts the loader's view a message that draws it (`display.rs`
   `wake_ui`). Emulator: `tests/test_face_app_e2e.py`.
+- Stub 28 (no ABI bump): alarms for apps ("Alarms" below). No new patch site and no header change: `StubRam.alarm` is
+  the stub's function, 0 on the Watch 3 Pro. Order: the OTA, then the loader; each works with the other's old version
+  (`alarm` answers `-95`).
 
 ## 16 app slots (stub 8, loader of 2026-11-19, no ABI bump)
 
@@ -727,6 +730,26 @@ the counter with floats. So a call waits for the UI tick, and for the wake while
 always-on display). `0`; `-95` on the Watch 3 Pro (its block is not known yet); `-22` on an older loader. Steps are personal
 data: apps do not log them.
 
+## Alarms (stub 28, loader of 2026-12-22, no ABI bump)
+
+SDK: `Api::alarm(delay_ms) -> i32`, `Api::notify(title, text) -> i32`, event `ALARM` (15). Example: `sdk/examples/timer`.
+Proof: `tests/test_alarm_e2e.py` (emulator; its 8 Hz alarm never interrupts, so the test calls the driver's callback);
+not yet on hardware, deep sleep above all. Stock side: `docs/recon.md`, "Period tasks".
+
+- ALARM record `[0x23, 4, 0, 0, <delay ms, u32 LE>]`, alone in a batch, answered on the app thread. One alarm per slot,
+  at most 24 days ahead; a new one replaces it, 0 drops it. `0`; `-1` too long; `-95` a stub before 28 or the Watch 3
+  Pro; `-22` an older loader.
+- The stub keeps the time in RAM (`StubRam.alarms`), so it outlives the app and the loader but **not a reboot**: an app
+  that must not lose one saves the time with `save` and sets it again when it is opened (`timer` does).
+- Due: the screen goes on for 5 s (longer: `keep_screen_on`). The app runs (in front, as the face or as the page shown):
+  it gets `ALARM`. Nothing runs, or a page is behind the face: view `0xF0` opens with the app, `ALARM` is its first
+  event. Another app runs: it stays, a notification with the timer app's name covers it, and the app gets `ALARM` when it is
+  opened next. A paused app gets it after `RESUME`.
+- Deleting the app drops its alarm. Do-not-disturb does not hold an alarm back, as with the stock's.
+- NOTIFY record `[0x24, n, 0, 0, <title length>, <title>, <text>]`: title 1..=59 B, text up to 180 B, UTF-8. Goes into
+  the stock's message list with the popup of a phone message (vibration unless do-not-disturb); it covers the app
+  (`PAUSE`). `0`; `-11` within 5 s of the last one; `-22` malformed or an older loader; `-95` on the Watch 3 Pro.
+
 ## The back swipe off (SDK only)
 
 `BUTTON`'s `x` tells the crown press (0) from the right swipe (`FROM_SWIPE`, 1). An app that owns back can call
@@ -783,6 +806,7 @@ for it and leaves the feature off its screen.
 |---|---|---|
 | `gyroscope` | `-95` (no gyroscope) | yes |
 | `steps` | yes | `-95` |
+| `alarm`, `notify` | yes | `-95` |
 | `Class::Music` (the music tile) | yes | `-95` |
 | AUDIO, MIC | yes | `-95` |
 | FILE (`file_read`, `file_write`, `file_delete`, `emoji_read`) | yes | `-95` |

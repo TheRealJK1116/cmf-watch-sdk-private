@@ -9,6 +9,8 @@ macro_rules! stock {
 
 #[cfg(target_os = "none")]
 mod app;
+#[cfg(all(target_os = "none", not(feature = "wp3")))]
+mod alarm;
 #[cfg(target_os = "none")]
 mod crash;
 #[cfg(target_os = "none")]
@@ -419,6 +421,11 @@ mod view {
         !app::running() || app::READY.load(Ordering::Acquire) || crate::display::active()
     }
 
+    #[cfg(not(feature = "wp3"))]
+    fn entry_name(m: &Menu, slot: u8) -> Option<([u8; 24], u8)> {
+        m.entries.iter().flatten().find(|e| e.slot == slot).map(|e| (e.name, e.len))
+    }
+
     // a tap on an app widget (stub card.rs) opened the view: start that slot as if its row was tapped; an
     // uninstalled slot leaves the menu
     fn launch_widget(m: &mut Menu) {
@@ -613,6 +620,8 @@ mod view {
         fs::unlink(&layout::data_path(entry.slot, true));
         fs::unlink(&layout::widget_path(entry.slot));
         fs::unlink(&layout::blob_path(entry.slot));
+        #[cfg(not(feature = "wp3"))]
+        crate::alarm::set(entry.slot, 0);
         if face_slot() == Some(entry.slot) {
             set_face(None);
         }
@@ -681,6 +690,11 @@ mod view {
         crate::audio::tick(app::running(), app::paused());
         crate::mic::tick(app::running(), app::paused());
         crate::music::tick();
+        #[cfg(not(feature = "wp3"))]
+        if let Some(slot) = crate::alarm::tick(|slot| entry_name(m, slot)).filter(|_| m.page.is_none()) {
+            crate::plat::stub_ram().launch = slot + 1;
+            launch_widget(m);
+        }
         hold_face(app::running() && m.page.is_none());
         if app::running() {
             let exited = app::exited();

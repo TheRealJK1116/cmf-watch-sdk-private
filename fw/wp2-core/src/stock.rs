@@ -196,6 +196,14 @@ pub const POWER_DC5V: u32 = 0x101CE70F;
 // (sys_wake_unlock stores the time); AT SETWAKELOCK 0 also calls 0x100C1739, which blanks at once if it ran out.
 pub const WAKE_LOCK: u32 = 0x101B59A9;
 pub const WAKE_UNLOCK: u32 = 0x100C1859;
+// the message list and its popup (docs/recon.md, "figOS firmware, phone link and messages"), from any thread:
+// (record, len); msgbox_cache_popup(id, 0); the list view's refresh event (0x16, 0, 0)
+pub const MESSAGE_STORE: u32 = 0x100C_45A5;
+pub const MSGBOX_POPUP: u32 = 0x101B_9EEF;
+pub const MESSAGE_EVENT: u32 = 0x101D_7327;
+pub const MESSAGE_BOX: u32 = 0x105;
+// now, as the message record has it (the ANCS parser 0x10052A64)
+pub const MESSAGE_TIME: u32 = 0x100C_148D;
 // NVRAM read (name, buf, len) -> bytes read or < 0; takes the NVRAM lock, safe from any thread. The AT GETSECRET
 // handler 0x100E9DD0 reads the pairing secret with it (docs/recon.md, "Pairing secret").
 pub const KV_GET: u32 = 0x1010_E215;

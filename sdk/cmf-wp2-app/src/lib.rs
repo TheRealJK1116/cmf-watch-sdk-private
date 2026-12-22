@@ -51,6 +51,8 @@ pub const MOTION: u8 = 13;
 /// once a minute), 0 the watch woke up (the full screen again). No other app gets it; without AOD the face app only
 /// stops being shown while the screen is dark.
 pub const AOD: u8 = 14;
+/// The app's [`Api::alarm`] is due. An app that did not run is started for it and gets this first.
+pub const ALARM: u8 = 15;
 /// `BUTTON`'s `x`: 0 the crown press, 1 the back swipe (loader 3 on; before, both 0).
 pub const FROM_SWIPE: i16 = 1;
 
@@ -511,6 +513,40 @@ impl Api {
         let b = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(BUF)) };
         let u = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
         Some(Steps { today: u(4), goal: u(8) })
+    }
+
+    /// Sets the app's one alarm `delay_ms` from now (at most 24 days), 0 = none; a new one replaces it. The watch wakes
+    /// for it, also from deep sleep, lights the screen for 5 s and gives the app an [`ALARM`] event; an app that does
+    /// not run is started. While another app runs, that one stays and a notification names this app, which gets the
+    /// event when it is opened. Kept in RAM: a reboot loses it. `0`; `-1` too long; `-95` an older stub (before 28) or
+    /// the Watch 3 Pro; `-22` an older loader.
+    pub fn alarm(&self, delay_ms: u32) -> i32 {
+        let b = delay_ms.to_le_bytes();
+        self.record(&[0x23, 4, 0, 0, b[0], b[1], b[2], b[3]])
+    }
+
+    /// A notification like the phone's: popup, vibration (not under do-not-disturb) and an entry in the watch's list.
+    /// `title` 1..=59 bytes, `text` at most 180, both cut to whole characters. It covers the app, which gets PAUSE.
+    /// `0`; `-11` within 5 s of the last one; `-22` an empty title or an older loader; `-95` on the Watch 3 Pro.
+    pub fn notify(&self, title: &str, text: &str) -> i32 {
+        let (title, text) = (&title[..title.floor_char_boundary(59)], &text[..text.floor_char_boundary(180)]);
+        let n = 5 + title.len();
+        let mut rec = [0u8; 5 + 59 + 180];
+        rec[..5].copy_from_slice(&[0x24, (1 + title.len() + text.len()) as u8, 0, 0, title.len() as u8]);
+        rec[5..n].copy_from_slice(title.as_bytes());
+        rec[n..n + text.len()].copy_from_slice(text.as_bytes());
+        self.record(&rec[..n + text.len()])
+    }
+
+    // the loader takes records from the app block only, and the stack is not in it
+    fn record(&self, r: &[u8]) -> i32 {
+        if self.abi_minor < 2 {
+            return -22;
+        }
+        static mut BUF: [u8; 244] = [0; 244];
+        let buf = unsafe { &mut *core::ptr::addr_of_mut!(BUF) };
+        buf[..r.len()].copy_from_slice(r);
+        (self.lv_submit)(buf.as_ptr(), r.len())
     }
 
     fn motion_sensor(&self, r: &'static [u8]) -> i32 {
