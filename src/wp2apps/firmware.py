@@ -55,6 +55,8 @@ KEY_LITERAL, STOCK_KEY = 0x1005E170, 0x1005DB09
 SETTINGS_LAYOUT, STOCK_SETTINGS_LAYOUT = 0x101F1EC4, 0x100B5329
 # header version 13 adds the clock view's presenter (an app as the watch face, fw/wp2-stub/src/view.rs)
 STUB_HEADER_V13 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIIIIIII")
+# header version 14 adds emoji_rom: the address of the firmware's own emoji (add_emoji), 0 for none
+STUB_HEADER_V14 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIIIIIIII")
 FACE_VIEW = 0x10
 CLOCK_PRESENTER = 0x1006E3F5  # the stock clock view's presenter (wp2-stub view.rs CLOCK_PRESENTER)
 # the thread switch-out hook printks "Thread %p run time %d ms" for a thread of priority <= 14 that ran > 10 ms; it
@@ -371,7 +373,8 @@ def _swap_hook(out: bytearray, at: int, target: int) -> int:
 def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, reserve: bool = True,
           weak: int | None = None, label: str | None = None, drop_views: tuple[str, ...] = (),
           keep_widgets: tuple[int, ...] | None = None, empty_res_e: bool = False, quiet_hog: bool = False,
-          no_message_popup: bool = False, blob: tuple[int, bytes] | None = None, res_e_version: int | None = None, _verify: bool = True) -> bytes:
+          no_message_popup: bool = False, blob: tuple[int, bytes] | None = None, res_e_version: int | None = None, emoji: bytes | None = None,
+          _verify: bool = True) -> bytes:
     """motor: stock vibrations at this many permille of their strength; reserve: the loader's heap reservation;
     weak: a fourth vibration level at this many permille; label: the firmware's name, "<version>-<label>" on the About page (add_label);
     drop_views: stock views (by name) whose entry in the stub's copy of the view table gets the stub's gone_view proc,
@@ -381,7 +384,8 @@ def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, re
     --empty-res-e` gives the empty res_e (Cinder); quiet_hog: no "run time" printk from the thread switch hook
     (HOG_PRINT); no_message_popup: the stock keeps phone messages in its list but opens no popup for them (figOS shows
     them itself); blob: (address, bytes) put on NOR at that address after everything else, read in place (figOS's
-    fonts); res_e_version: app.bin expects res_e at this version (res_e_version(), figOS's own res_e)."""
+    fonts); res_e_version: app.bin expects res_e at this version (res_e_version(), figOS's own res_e);
+    emoji: a font (wp2apps.emoji.build) the stub serves when no pack is installed (add_emoji)."""
     if _verify and not hashlib.sha256(app).hexdigest().startswith(STOCK_SHA256_PREFIX):
         raise ValueError("not the stock JX402 1.0.0.73 app.bin (sha256 mismatch)")
     if stub is not None and not reserve:
@@ -417,6 +421,10 @@ def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, re
     out += bytes(-len(out) % 4)
     if label:
         add_label(out, app, label)
+    if emoji is not None:
+        if stub is None:
+            raise ValueError("built-in emoji need the stub")
+        add_emoji(out, emoji)
     if blob:
         at, data = blob
         if at < APP_VBASE + len(out) or at % 4 or at + len(data) > APP_VBASE + NOR_APP_SIZE:
@@ -453,17 +461,19 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
     header = {2: STUB_HEADER_V2, 3: STUB_HEADER_V3, 4: STUB_HEADER_V4, 5: STUB_HEADER_V5,
               6: STUB_HEADER_V6, 7: STUB_HEADER_V7, 8: STUB_HEADER_V8, 9: STUB_HEADER_V9,
               10: STUB_HEADER_V10, 11: STUB_HEADER_V11, 12: STUB_HEADER_V12,
-              13: STUB_HEADER_V13}.get(version, STUB_HEADER)
+              13: STUB_HEADER_V13, 14: STUB_HEADER_V14}.get(version, STUB_HEADER)
     magic, version, boot, ble, view_proc, view_name, applist, widget, *rest = header.unpack_from(stub)
     guard = rest[:5]
     types, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, gesture, push, face, \
-        refuse, refused, aod, key, settings, face_presenter = (*rest[5:], *(0,) * 19)[:19]
+        refuse, refused, aod, key, settings, face_presenter, emoji_rom = (*rest[5:], *(0,) * 20)[:20]
+    if emoji_rom:
+        raise ValueError("bad stub header: emoji_rom is set by add_emoji")
     base = APP_VBASE + STUB_OFFSET
     hooks = (ble, applist, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, push, face,
              refuse, aod, key, settings, face_presenter)
     code = (boot, view_proc) + tuple(p for p in hooks if p)
     code += tuple(guard)
-    if (magic != b"WP2S" or version not in range(1, 14) or not all(p & 1 for p in code)
+    if (magic != b"WP2S" or version not in range(1, 15) or not all(p & 1 for p in code)
             or not all(base <= p & ~1 < base + len(stub) for p in (*code, view_name))):
         raise ValueError("bad stub header")
     if gesture:
@@ -647,6 +657,18 @@ def add_stub_wp3(out: bytearray, stub: bytes) -> None:
             put(out, lit, struct.pack("<I", WP3_HEAP_OLD), struct.pack("<I", WP3_HEAP_NEW))
         put(out, WP3_BOOT_CALL, thumb_bl(WP3_BOOT_CALL, WP3_STOCK_HEAP_INIT), thumb_bl(WP3_BOOT_CALL, boot & ~1))
         put(out, WP3_BLE_CALL, thumb_bl(WP3_BLE_CALL, WP3_STOCK_BLE_READ), thumb_bl(WP3_BLE_CALL, ble & ~1))
+
+
+def add_emoji(out: bytearray, font: bytes) -> None:
+    """Appends the font as a ROM (wp2apps.emoji.rom) and points the stub header's emoji_rom at it; the stub (header
+    version 14) hands it to the stock reader when no pack is installed (docs/emoji.md "Built in")."""
+    from . import emoji  # ponytail: emoji imports install, which imports this module
+    if struct.unpack_from("<I", out, STUB_OFFSET + 4)[0] < 14:
+        raise ValueError("built-in emoji need stub header version 14")
+    out += bytes(-len(out) % 4)
+    struct.pack_into("<I", out, STUB_OFFSET + STUB_HEADER_V13.size, APP_VBASE + len(out))
+    out += emoji.rom(font)
+    out += bytes(-len(out) % 4)
 
 
 def add_label(out: bytearray, stock: bytes, name: str) -> str:

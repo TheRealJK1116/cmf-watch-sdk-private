@@ -34,6 +34,7 @@ quiet_hog = true         # optional: no "run time" printk from PendSV (figOS)
 blob = "target/x.bin"    # optional: a file put on NOR at blob_at, after app.bin, read in place (figOS's fonts)
 blob_at = 0x10270000
 res_e = { "L.pkg" = "target/loader.wp2app" }  # optional: files packed as SDFS into res_e, read via /NAND:E/<name> (figOS: S.pkg)
+emoji = "fw/emoji/twemoji.png"  # optional: built-in emoji (docs/emoji.md "Built in")
 
 [wp3]                    # Watch 3 Pro, stock 1.0.1.77
 stub = "fmc-wp3-stub"

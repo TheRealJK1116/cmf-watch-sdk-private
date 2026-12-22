@@ -84,5 +84,31 @@ class EmojiTest(unittest.TestCase):
         self.assertTrue(any("text font" in s for s in skipped))
 
 
+    def test_rom_decodes_to_the_font(self):
+        font = emoji.build({0x1F308: emoji.glyph(30, 30, bytes((255, 0, 0, 255)) * 450 + bytes(4) * 450)})
+        rom = emoji.rom(font)
+        self.assertEqual(rom[:4], b"WP2E")
+        size, head, length = struct.unpack_from("<III", rom, 4)
+        self.assertEqual((size, length), (len(font), len(rom)))
+        self.assertLess(len(rom), len(font) // 10)
+        # wp2_core::emoji::Rom::read, in short
+        count = (head - 16) // 16
+        starts = struct.unpack_from(f"<{count + 1}I", rom, 16 + head)
+        runs = rom[16 + head + 4 * (count + 1):]
+        pixels = b"".join(bytes(runs[i + 1:i + 4]) * runs[i] for i in range(0, len(runs), 4))
+        self.assertEqual(rom[16:16 + head] + pixels, font)
+        self.assertEqual(starts[-1], len(runs))
+
+    def test_built_in_sheet(self):
+        sheet = Path(__file__).resolve().parents[1] / "fw/emoji/twemoji.png"
+        glyphs = emoji.from_sheet(sheet)
+        self.assertEqual(len(glyphs), 519)
+        self.assertIn(0x1F602, glyphs)  # 😂, the most used
+        self.assertTrue(all(cp > emoji.TEXT_FONT_END for cp in glyphs))
+        font = emoji.build(glyphs)
+        self.assertEqual(len(emoji.check(font)), 519 + 1 + len(emoji.TONES))
+        self.assertLess(len(emoji.rom(font)), 0xD0000)  # with room to spare in the NOR app partition
+
+
 if __name__ == "__main__":
     unittest.main()

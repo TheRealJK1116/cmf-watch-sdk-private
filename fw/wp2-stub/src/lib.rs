@@ -81,6 +81,17 @@ pub struct StubHeader {
     /// version 13: the clock view's (16) presenter in place of the stock one (view.rs wp2_face_presenter: an app as the
     /// face, or the stock face); None keeps the stock face
     pub face_presenter: Option<extern "C" fn(u32, *mut c_void, u32, *mut c_void) -> i32>,
+    /// version 14: the address of the firmware's own emoji (wp2_core::emoji::Rom), 0 for none; wp2apps writes it
+    /// when it appends the ROM to app.bin
+    pub emoji_rom: u32,
+}
+
+/// Where link.ld puts `.header`.
+const HEADER_AT: usize = 0x1025_A080;
+
+/// `emoji_rom` of the header in flash: wp2apps sets it after the build, so it is read, never taken from HEADER.
+pub fn header_rom() -> *const u32 {
+    (HEADER_AT + core::mem::offset_of!(StubHeader, emoji_rom)) as *const u32
 }
 
 unsafe impl Sync for StubHeader {}
@@ -88,7 +99,7 @@ unsafe impl Sync for StubHeader {}
 /// The stock set of hooks; `wp2apps firmware` reads the header back (src/wp2apps/firmware.py, add_stub).
 pub const HEADER: StubHeader = StubHeader {
     magic: *b"WP2S",
-    version: 13,
+    version: 14,
     boot: wp2_boot,
     ble: ble::wp2_ble_default,
     view_proc: view::wp2_view_proc,
@@ -119,6 +130,7 @@ pub const HEADER: StubHeader = StubHeader {
     key: Some(key::wp2_key),
     settings_layout: Some(settings::wp2_settings_layout),
     face_presenter: Some(view::wp2_face_presenter),
+    emoji_rom: 0,
 };
 
 // Replaces `bl 0x10146AA4` (ResFbHeap init, 4 of its 8 arguments on the stack) at 0x101884FA.

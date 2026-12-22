@@ -441,6 +441,8 @@ can't be read back. So the stub answers its own release:
   the stub's function, 0 on the Watch 3 Pro. Order: the OTA, then the loader; each works with the other's old version
   (`alarm` answers `-95`).
 - Stub 29 (no ABI bump): 24 slots on the Watch Pro 2 as well ("24 app slots on the Watch Pro 2" below).
+- Stub 30 (no ABI bump): built-in emoji (`docs/emoji.md`, "Built in"). Stub header version 14 adds `emoji_rom`. Order:
+  the OTA only.
 
 ## 16 app slots (stub 8, loader of 2026-11-19, no ABI bump)
 

@@ -1251,7 +1251,7 @@ before, so its lr is saved). The info pool word is never patched: it feeds `AT G
 emulator: `GETVERSION:1.0.1.77-fmc`). Emulator (virtual BLE only): both models show the label on the About page,
 `AT GETVERSION` answers the stock version, and three boots each are clean.
 
-## Emoji font (stub 15, docs/emoji.md)
+## Emoji font (stubs 15 and 30, docs/emoji.md)
 
 | Item | Value | Confidence |
 |---|---|---|
@@ -1262,6 +1262,7 @@ emulator: `GETVERSION:1.0.1.77-fmc`). Emulator (virtual BLE only): both models s
 | File mapping | `FUN_101D73AA` returns 0: pixels are read per glyph with seek + read (`FUN_10182C70`), never mapped, so the file may sit on the FAT | high |
 | Stand-in | `FUN_10185BBC(font, 0x56D7, 0x1F53E)` after the open: text font stand-in U+56D7, emoji stand-in U+1F53E loaded into the cache (`FUN_10182C70`); a font without it logs `wrong default emoji code, not found` and its first glyph stands in | high (emulator) |
 | When | once at boot (UART `open bitmap emoji font failed` at ~4.5 s when the file is missing; the font then has no emoji, nothing else fails) | high (emulator) |
+| File calls | `fs_read` `0x10107238`, `fs_seek` `0x101072F0`, `fs_close` `0x101071E0` call `file.mp->fs` (`mp + 0x1C`): `+4` read, `+0xC` lseek, `+0x10` tell, `+0x1C` close, a null entry answers `-ENOTSUP`; `fs_open` sets `file + 8` (flags) and clears `+9`, `fs_close` clears `+4` and `+9`. Stub 30 serves its built-in emoji through such a table (docs/emoji.md "Built in") | high (code), emulator |
 | Emulator | stock `emoji28.font` in the fixtures: 52 entries, 141 248 B, first `0x1F3BE`. A 54-entry font on `/NAND:/` opens after a reboot and the reader returns its pixels byte for byte (2026-12-17). A hand-made message popup (`FUN_100C45A4` + `msgbox_cache_popup(0x105)`) trips the virtual watchdog, with or without emoji; glyph pixels in the cache are not 64-byte aligned (`0x4006C020` stop) | high |
 
 ## Cinder: deleted stock apps

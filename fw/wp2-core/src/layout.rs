@@ -62,7 +62,9 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 //      (view.rs wp2_aod); stub header version 13
 // 28 = alarms for apps (fw/wp2-stub/src/alarm.rs, StubRam.alarm); the Watch 3 Pro stub is unchanged
 // 29 = 24 app slots on the Watch Pro 2 too: pages on views 0xF8..0x10F, PUSH for 16..23 (StubRam::push_at_hi)
-pub const STUB_VERSION: u32 = 29;
+// 30 = built-in emoji: with no pack installed the reader gets the firmware's own font from flash (emoji_rom,
+//      docs/emoji.md "Built in"); stub header version 14
+pub const STUB_VERSION: u32 = 30;
 // this build's stub takes every model's slot count
 const _: () = assert!(STUB_VERSION >= crate::model::WP2.slots_stub && STUB_VERSION >= crate::model::WP3.slots_stub);
 // INFO for this slot answers the stub's version instead of a package header; an older stub answers BadRequest
