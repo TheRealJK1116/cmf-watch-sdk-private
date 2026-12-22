@@ -242,15 +242,15 @@ class Emu:
             f.flush()
             self.gdb(f"restore {f.name} binary {addr:#x}")
 
-    def call(self, fn: int, *args: int, thread: bytes = b"") -> int:
+    def call(self, fn: int, *args: int, thread: bytes = b"ui_s") -> int:
         """Runs fn(*args) in the next thread that enters os_mutex_lock: a plain stop may land in an ISR or
         the idle thread, where stock code that takes a mutex panics (docs/recon.md). `thread`: the first
-        4 bytes of the name of the thread to wait for (fs calls overflow small stacks such as displayworkq)."""
+        4 bytes of the name of the thread to wait for (fs calls overflow small stacks such as displayworkq; OPEN_VIEW
+        in lvglworkq waits for that thread itself, forever)."""
         # ponytail: that thread may hold another lock; fine for the short calls the tests make
         regs = [f"r{i}" for i in range(13)] + ["sp", "lr", "pc", "xpsr"]
         spin = STUB_RAM + 0xE00
-        only = f" if *(unsigned *)(*(unsigned *){CURRENT_THREAD:#x} + 0x78) == {int.from_bytes(thread, 'little'):#x}" \
-            if thread else ""
+        only = f" if *(unsigned *)(*(unsigned *){CURRENT_THREAD:#x} + 0x78) == {int.from_bytes(thread, 'little'):#x}"
         out = self.gdb(f"tbreak *{OS_MUTEX_LOCK & ~1:#x}{only}", "continue",
                        *(f"set $saved_{r} = ${r}" for r in regs),
                        f"set *(unsigned short *){spin:#x} = 0xe7fe",
