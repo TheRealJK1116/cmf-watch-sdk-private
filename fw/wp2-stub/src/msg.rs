@@ -13,6 +13,7 @@ const ANCS_REASM_MAGIC: u32 = 0x414E_4353; // "ANCS"
 const ANCS_STATE_ADDR: u32 = 0x3804_55F4;
 const ANCS_WRITE_CP: u32 = 0x1005_3599;
 const ANCS_DS_NOTIFY: u32 = 0x1005_2A65;
+const MEMCPY: u32 = 0x101B_F3AB;
 
 #[repr(C)]
 struct AncsReasm {
@@ -80,17 +81,21 @@ pub extern "C" fn wp2_msg_copy_body(dst: *mut u8, src: *const u8, len: usize) ->
 /// ANCS splits titles > 64 bytes into 64-byte chunks and calls 0x100530E8 on every chunk with dst = &pkt[7],
 /// causing chunk 2+ to overwrite the first 60 bytes with trailing garbage.
 /// Caller's [sp, #0x8] is <= 7 (7-byte header from attr_id 0) on chunk 1 and > 7 (67) on chunk 2+;
-/// skip overwriting on chunk 2+.
+/// skip overwriting on chunk 2+. Chunk 1 is the stock's plain copy: the record it goes into is as long as the packet,
+/// so clearing all 60 bytes would run past a short one; user_insert_new_msg cuts it to whole UTF-8 later.
 #[unsafe(naked)]
 pub unsafe extern "C" fn wp2_ancs_copy_title() {
     core::arch::naked_asm!(
         "ldr r3, [sp, #0x8]",
         "cmp r3, #7",
         "bhi 1f",
-        "b.w {copy_title}",
+        "movw r12, #{memcpy_lo}",
+        "movt r12, #{memcpy_hi}",
+        "bx r12",
         "1:",
         "bx lr",
-        copy_title = sym wp2_msg_copy_title,
+        memcpy_lo = const MEMCPY & 0xFFFF,
+        memcpy_hi = const MEMCPY >> 16,
     )
 }
 
