@@ -1,7 +1,6 @@
 #!/usr/bin/env -S uv run --locked --with pillow python
-"""scripts/emoji-sheet TWEMOJI_72x72 [LIST] [SHEET]: the built-in emoji (docs/emoji.md "Built in") from a Twemoji
-checkout's assets/72x72: every character of LIST (default fw/emoji/twemoji.txt) scaled to 30 x 30 as the packer
-does, in a sheet of COLUMNS per row, in LIST's order (default fw/emoji/twemoji.png). Pillow reads Twemoji's palette
+"""scripts/emoji-sheet TWEMOJI_72x72 [LIST] [SHEET]: the built-in emoji (docs/emoji.md) from a Twemoji
+checkout's assets/72x72: every character of LIST (default fw/emoji/twemoji.txt) scaled to 30 x 30 (wp2apps.emoji.scale), in a sheet of COLUMNS per row, in LIST's order (default fw/emoji/twemoji.png). Pillow reads Twemoji's palette
 PNGs, which wp2apps' own reader does not."""
 from pathlib import Path
 import sys

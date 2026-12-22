@@ -63,22 +63,26 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 28 = alarms for apps (fw/wp2-stub/src/alarm.rs, StubRam.alarm); the Watch 3 Pro stub is unchanged
 // 29 = 24 app slots on the Watch Pro 2 too: pages on views 0xF8..0x10F, PUSH for 16..23 (StubRam::push_at_hi)
 // 30 = built-in emoji: with no pack installed the reader gets the firmware's own font from flash (emoji_rom,
-//      docs/emoji.md "Built in"); stub header version 14
+//      docs/emoji.md); stub header version 14
 // 31 = BLE disconnect alert: a buzz and a notification when the phone goes, for the owner who turned it on in the
 //      disconn-alert app (its file /NAND:/wp2apps/<slot>_d_on, ble.rs), not under do-not-disturb; stub header version 15
 // 32 = Watch 3 Pro widget cards and app pages: the app widget (wgt_reg 0x18 in a relocated table), page views
 //      0x151 + slot, PUSH for all 24 slots, long press in the stock app list opens the loader's sheet; the Watch Pro 2
 //      stub is unchanged
-// 33 = iOS ANCS & stock notification fixes: UTF-8 safe title/body copy, body offset fix, multi-chunk title
-//      overwrite guard, ANCS attribute length clamping and multi-packet reassembly (msg.rs); stub header version 16
-pub const STUB_VERSION: u32 = 33;
+// 33 = Cinder: page dots at 6 o'clock while the face's pages move and 2 s after (fw/wp2-stub/src/dots.rs), stub header
+//      version 16. Every firmware: emoji packs are gone, EMOJI_SLOT answers BadRequest and a pack left on the watch is
+//      deleted at boot (emoji.rs)
+// 34 = iOS ANCS & stock notification fixes: UTF-8 safe title/body copy, body offset fix, multi-chunk title
+//      overwrite guard, ANCS attribute length clamping and multi-packet reassembly (msg.rs); stub header version 17
+pub const STUB_VERSION: u32 = 34;
 // this build's stub takes every model's slot count
 const _: () = assert!(STUB_VERSION >= crate::model::WP2.slots_stub && STUB_VERSION >= crate::model::WP3.slots_stub);
 /// the Watch 3 Pro's first stub with widget cards and app pages (the loader's sheet offers them from this one on)
 pub const STUB_WP3_CARDS: u32 = 32;
 // INFO for this slot answers the stub's version instead of a package header; an older stub answers BadRequest
 pub const STUB_SLOT: u8 = 0xFE;
-// stub 15: BEGIN/DELETE for this slot install or remove the emoji pack, /NAND:/wp2apps/M.pkg (docs/emoji.md)
+// the emoji pack of stubs 15..32, /NAND:/wp2apps/M.pkg: refused now, and the file deleted at boot. Not to be reused: an
+// old host may still send a pack to it
 pub const EMOJI_SLOT: u8 = 0xFD;
 // the figOS shell, /NAND:/wp2apps/S.pkg: a KIND_SHELL package the loader starts in place of the face
 pub const SHELL_SLOT: u8 = 0xFC;
@@ -132,7 +136,7 @@ pub const WIDGET_TITLE: usize = 24;
 pub const DOUBLE_PATH: &[u8] = b"/NAND:/wp2apps/dbl.cfg\0";
 
 // The one character that names a slot's files: 0..9, A..F for 0..15 (as before stub 26), G..K, N..P for 16..23 (L is
-// the loader, M the emoji pack); `_` for anything else, which no stub installs (`proto::parse`).
+// the loader, M the old emoji pack); `_` for anything else, which no stub installs (`proto::parse`).
 pub const SLOT_NAMES: &[u8; SLOTS_MAX as usize] = b"0123456789ABCDEFGHIJKNOP";
 
 pub fn slot_name(slot: u8) -> u8 {
@@ -285,6 +289,14 @@ pub struct StubRam {
     // stub 32: bumped after every write of a `.wgt` record (the stub's PUSH, the loader's save_widget). The Watch 3
     // Pro keeps a card view alive across swipes to the face and back, so its card redraws on a change (update, 1 s)
     pub widget_generation: u32,
+    // stub 33: Cinder's page dots (fw/wp2-stub/src/dots.rs): when they show, their lv_timer, the block
+    // with two graphic buffers (drawn into in turn) and the dots::mask for `dots_n` pages, 1 = they are on the panel
+    pub dots: crate::dots::Show,
+    pub dots_timer: u32,
+    pub dots_block: u32,
+    pub dots_n: u8,
+    pub dots_turn: u8,
+    pub dots_drawn: u8,
 }
 
 pub const NO_FACE: u8 = 0xFF;
@@ -359,6 +371,8 @@ mod tests {
         assert_eq!(offset_of!(StubRam, open_ms), 0xC24);
         // stub 28, read by tests/test_alarm_e2e.py
         assert_eq!(offset_of!(StubRam, alarms), 0xC4C);
+        // stub 33, read by tests/test_cinder_dots_e2e.py
+        assert_eq!((offset_of!(StubRam, dots), offset_of!(StubRam, dots_block)), (0xD00, 0xD14));
         assert!(size_of::<StubRam>() <= 0xE00);
     }
 

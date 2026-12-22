@@ -4,7 +4,7 @@ use core::sync::atomic::Ordering;
 use wp2_core::fs::{self, File};
 use wp2_core::chan::{listening, session_word, MSG_MAX};
 use wp2_core::layout::{
-    blob_path, data_path, slot_path, widget_path, stub_ram, StubRam, APP_PAUSED, APP_SIZE, APP_V11, DIR, EMOJI_SLOT,
+    blob_path, data_path, slot_path, widget_path, stub_ram, StubRam, APP_PAUSED, APP_SIZE, APP_V11, DIR,
     LOADER_ABI_MINOR, LOADER_SIZE,
     LOADER_SLOT, SHELL_SIZE, SHELL_SLOT, STUB_VERSION, WASM_SLOT, FACE_PATH,
 };
@@ -12,7 +12,6 @@ use wp2_core::pkg::{check_slot, crc32, file_size, parse_header, HEADER_SIZE, KIN
 use wp2_core::widget::{trailer_head, trailer_len, TRAILER_HEAD};
 use wp2_core::proto::{parse, push_wait, Request, Status, ANY_SLOT, DELETE, EVENT, INFO, MAX_DATA, PUSH, PUSH_WIDGET};
 use wp2_core::aes;
-use wp2_core::emoji;
 use wp2_core::cards::{self, page_or_face};
 use wp2_core::model::WP2;
 use wp2_core::stock::{
@@ -337,8 +336,6 @@ fn handle(ram: &mut StubRam, c2: u16, payload: &[u8], out: &mut [u8; MAX_REPLY])
             // stub 7: a page's app behind the face goes with its page (forget), as "Remove page" + Delete on the watch
             let s = if busy(ram, slot) && (slot == LOADER_SLOT || !behind_face(ram)) {
                 Status::Busy
-            } else if slot == EMOJI_SLOT {
-                emoji_pending(None) // the stock file again from the next boot
             } else if fs::unlink(&slot_path(slot, false)) < 0 {
                 Status::Io
             } else {
@@ -479,12 +476,7 @@ fn begin(ram: &mut StubRam, slot: u8, size: u32, crc: u32) -> Status {
         return Status::Busy;
     }
     let limit = match slot { LOADER_SLOT => LOADER_SIZE, SHELL_SLOT => SHELL_SIZE, _ => APP_SIZE };
-    let bad = if slot == EMOJI_SLOT {
-        !(emoji::HEAD + emoji::ENTRY + emoji::GLYPH..=emoji::MAX_SIZE).contains(&size)
-    } else {
-        (size as usize) < HEADER_SIZE || size > HEADER_SIZE as u32 + 2 * limit
-    };
-    if bad {
+    if (size as usize) < HEADER_SIZE || size > HEADER_SIZE as u32 + 2 * limit {
         return Status::BadRequest;
     }
     abort(ram);
@@ -530,9 +522,7 @@ fn end(ram: &mut StubRam) -> Status {
     fs::close(&mut ram.file);
     let slot = ram.xfer_slot;
     let tmp = slot_path(slot, true);
-    let s = if slot == EMOJI_SLOT { verify_emoji(ram, &tmp) } else { verify(ram, &tmp) };
-    let s = match s {
-        Status::Ok if slot == EMOJI_SLOT => emoji_pending(Some(&tmp)),
+    let s = match verify(ram, &tmp) {
         Status::Ok => {
             if name(&slot_path(slot, false)) != name(&tmp) {
                 drop_data(slot);
@@ -552,21 +542,6 @@ fn end(ram: &mut StubRam) -> Status {
     }
     ram.xfer_state = 0;
     s
-}
-
-// M.pkg is open from boot on and cannot be replaced or removed: the pack (None: removal, an empty file) waits in
-// M.new for the next boot (emoji.rs)
-fn emoji_pending(tmp: Option<&[u8]>) -> Status {
-    let new = data_path(EMOJI_SLOT, true);
-    fs::unlink(&new);
-    let ok = match tmp {
-        Some(tmp) => fs::rename(tmp, &new) >= 0,
-        None => {
-            let mut file: File = [0; 0x2C];
-            fs::open(&mut file, &new, fs::WRITE | fs::CREATE) >= 0 && fs::close(&mut file) >= 0
-        }
-    };
-    if ok { Status::Ok } else { Status::Io }
 }
 
 // the package name field, zeros if the file is missing
@@ -601,45 +576,6 @@ fn verify(ram: &mut StubRam, tmp: &[u8]) -> Status {
         }
     }
     s
-}
-
-// Stub 15: the emoji pack is read again whole, CRC and every rule of wp2_core::emoji, before it may replace the
-// installed one: the stock font reader opens it at every boot and trusts it.
-fn verify_emoji(ram: &mut StubRam, tmp: &[u8]) -> Status {
-    if fs::open(&mut ram.file, tmp, fs::READ) < 0 {
-        return Status::Io;
-    }
-    let s = scan_emoji(ram);
-    fs::close(&mut ram.file);
-    s
-}
-
-fn scan_emoji(ram: &mut StubRam) -> Status {
-    let mut head = [0u8; emoji::HEAD as usize];
-    if !fs::read_exact(&mut ram.file, &mut head) {
-        return Status::Io;
-    }
-    let mut check = emoji::Check::new(&head, ram.xfer_size);
-    let mut all = crc32(0, &head);
-    let mut off = emoji::HEAD as usize;
-    let size = ram.xfer_size as usize;
-    while off < size {
-        // 0x200 is whole index entries, the header is one entry long: every entry lies inside one chunk
-        let chunk = &mut ram.scratch[..(size - off).min(0x200)];
-        if !fs::read_exact(&mut ram.file, chunk) {
-            return Status::Io;
-        }
-        all = crc32(all, chunk);
-        check.feed(chunk);
-        off += chunk.len();
-    }
-    if all != ram.xfer_crc {
-        Status::Crc
-    } else if check.ok() {
-        Status::Ok
-    } else {
-        Status::Invalid
-    }
 }
 
 // (status, offset of a bad trailer's magic or 0)

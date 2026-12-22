@@ -6,6 +6,7 @@ pub mod alarm;
 pub mod applist;
 pub mod ble;
 pub mod card;
+pub mod dots;
 pub mod emoji;
 pub mod key;
 pub mod msg;
@@ -89,7 +90,10 @@ pub struct StubHeader {
     pub ble_disconn_1: Option<unsafe extern "C" fn()>,
     pub ble_disconn_2: Option<unsafe extern "C" fn()>,
     pub ble_disconn_3: Option<unsafe extern "C" fn()>,
-    /// version 16: UTF-8 safe notification copy and iOS ANCS fixes (msg.rs); None keeps the stock calls
+    /// version 16: replaces the view manager's `bl` of the composer's post (0x1018D0BE, dots.rs): the page dots; None
+    /// keeps the stock's
+    pub post: Option<extern "C" fn(*const dots::Layer, u32, u32) -> i32>,
+    /// version 17: UTF-8 safe notification copy and iOS ANCS fixes (msg.rs); None keeps the stock calls
     pub msg_copy_title: Option<extern "C" fn(*mut u8, *const u8, usize) -> *mut u8>,
     pub msg_copy_body: Option<extern "C" fn(*mut u8, *const u8, usize) -> *mut u8>,
     pub ancs_copy_title: Option<unsafe extern "C" fn()>,
@@ -110,7 +114,7 @@ unsafe impl Sync for StubHeader {}
 /// The stock set of hooks; `wp2apps firmware` reads the header back (src/wp2apps/firmware.py, add_stub).
 pub const HEADER: StubHeader = StubHeader {
     magic: *b"WP2S",
-    version: 16,
+    version: 17,
     boot: wp2_boot,
     ble: ble::wp2_ble_default,
     view_proc: view::wp2_view_proc,
@@ -145,6 +149,7 @@ pub const HEADER: StubHeader = StubHeader {
     ble_disconn_1: Some(ble::wp2_ble_disconnect_1),
     ble_disconn_2: Some(ble::wp2_ble_disconnect_2),
     ble_disconn_3: Some(ble::wp2_ble_disconnect_3),
+    post: None,
     msg_copy_title: Some(msg::wp2_msg_copy_title),
     msg_copy_body: Some(msg::wp2_msg_copy_body),
     ancs_copy_title: Some(msg::wp2_ancs_copy_title),

@@ -17,7 +17,7 @@ STUB_RAM_SIZE = 0x1000
 APP_VBASE = 0x10000000
 NOR_APP_OFFSET = 0x24000
 NOR_APP_SIZE = 0x34B000
-STUB_MAX = 0xB000  # own budget, the NOR app partition has ~964 KiB after app.bin (docs/recon.md)
+STUB_MAX = 0xD000  # own budget, the NOR app partition has ~964 KiB after app.bin (docs/recon.md)
 STUB_HEADER = struct.Struct("<4sIIIIIII")
 # header version 2 adds the watch face guard's hooks (fw/wp2-stub/src/wfguard.rs)
 STUB_HEADER_V2 = struct.Struct("<4sIIIIIII5I")
@@ -28,7 +28,7 @@ STUB_HEADER_V3 = struct.Struct("<4sIIIIIII5I5I")
 STUB_HEADER_V4 = struct.Struct("<4sIIIIIII5I5II")
 # header version 5 adds the Grid View layout (fw/wp2-stub/src/applist.rs)
 STUB_HEADER_V5 = struct.Struct("<4sIIIIIII5I5III")
-# header version 6 adds the emoji pack's font open (fw/wp2-stub/src/emoji.rs, docs/emoji.md)
+# header version 6 adds the emoji font's open (fw/wp2-stub/src/emoji.rs, docs/emoji.md)
 STUB_HEADER_V6 = struct.Struct("<4sIIIIIII5I5IIII")
 # header version 7 adds the card list read (fw/wp2-stub/src/card.rs) and the deleted views' proc (view.rs), 0 = none
 STUB_HEADER_V7 = struct.Struct("<4sIIIIIII5I5IIIIII")
@@ -54,8 +54,12 @@ BLE_DISCONN_SITES = (
     (0x100CC130, 0x101B9A32),  # "wewear connect: 0"
     (0x100E0568, 0x101464B4),  # r4 == 0 disconnect-only block
 )
-# header version 16 adds UTF-8 safe notification copy & iOS ANCS fixes (fw/wp2-stub/src/msg.rs)
-STUB_HEADER_V16 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIIIIIIII3I5I")
+# header version 16 adds the composer's post (fw/wp2-stub/src/dots.rs): the view manager's only call of
+# display_composer_post (docs/recon.md "Page dots")
+STUB_HEADER_V16 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIIIIIIII3II")
+POST_CALL, STOCK_POST = 0x1018D0BE, 0x1010184C
+# header version 17 adds UTF-8 safe notification copy & iOS ANCS fixes (fw/wp2-stub/src/msg.rs)
+STUB_HEADER_V17 = struct.Struct("<4sIIIIIII5I5IIIIIIIIIIIIIIII3II5I")
 STOCK_MEMCPY = 0x101BF3AA
 MSG_TITLE_COPY_CALL, MSG_BODY_COPY_CALL = 0x100C463E, 0x100C468A
 MSG_BODY_OFF_FIX = (0x100C463C, bytes.fromhex("0a93"), bytes.fromhex("0a96"))  # str r3 -> str r6 (unclamped title_len)
@@ -415,7 +419,7 @@ def patch(app: bytes, stub: bytes | None = None, *, motor: int | None = None, re
     (HOG_PRINT); no_message_popup: the stock keeps phone messages in its list but opens no popup for them (figOS shows
     them itself); blob: (address, bytes) put on NOR at that address after everything else, read in place (figOS's
     fonts); res_e_version: app.bin expects res_e at this version (res_e_version(), figOS's own res_e);
-    emoji: a font (wp2apps.emoji.build) the stub serves when no pack is installed (add_emoji)."""
+    emoji: a font (wp2apps.emoji.build) the stub serves in place of the stock one (add_emoji)."""
     if _verify and not hashlib.sha256(app).hexdigest().startswith(STOCK_SHA256_PREFIX):
         raise ValueError("not the stock JX402 1.0.0.73 app.bin (sha256 mismatch)")
     if stub is not None and not reserve:
@@ -492,23 +496,22 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
               6: STUB_HEADER_V6, 7: STUB_HEADER_V7, 8: STUB_HEADER_V8, 9: STUB_HEADER_V9,
               10: STUB_HEADER_V10, 11: STUB_HEADER_V11, 12: STUB_HEADER_V12,
               13: STUB_HEADER_V13, 14: STUB_HEADER_V14,
-              15: STUB_HEADER_V15, 16: STUB_HEADER_V16}.get(version, STUB_HEADER)
+              15: STUB_HEADER_V15, 16: STUB_HEADER_V16, 17: STUB_HEADER_V17}.get(version, STUB_HEADER)
     magic, version, boot, ble, view_proc, view_name, applist, widget, *rest = header.unpack_from(stub)
     guard = rest[:5]
-    (types, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, gesture, push, face,
-     refuse, refused, aod, key, settings, face_presenter, emoji_rom,
-     ble_d1, ble_d2, ble_d3,
-     msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify) = (*rest[5:], *(0,) * 28)[:28]
-    ble_disconn = (ble_d1, ble_d2, ble_d3)
+    types, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, gesture, push, face, \
+        refuse, refused, aod, key, settings, face_presenter, emoji_rom, \
+        *ble_disconn, post, msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify = \
+        (*rest[5:], *(0,) * 29)[:29]
     if emoji_rom:
         raise ValueError("bad stub header: emoji_rom is set by add_emoji")
     base = APP_VBASE + STUB_OFFSET
     hooks = (ble, applist, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, push, face,
-             refuse, aod, key, settings, face_presenter, *ble_disconn,
+             refuse, aod, key, settings, face_presenter, *ble_disconn, post,
              msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify)
     code = (boot, view_proc) + tuple(p for p in hooks if p)
     code += tuple(guard)
-    if (magic != b"WP2S" or version not in range(1, 17) or not all(p & 1 for p in code)
+    if (magic != b"WP2S" or version not in range(1, 18) or not all(p & 1 for p in code)
             or not all(base <= p & ~1 < base + len(stub) for p in (*code, view_name))):
         raise ValueError("bad stub header")
     if gesture:
@@ -589,6 +592,8 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
         put(out, GESTURE_LITERAL, struct.pack("<I", STOCK_GESTURE), struct.pack("<I", gesture))
     if push:
         put(out, PUSH_JUMP_CALL, thumb_bl(PUSH_JUMP_CALL, STOCK_JUMP), thumb_bl(PUSH_JUMP_CALL, push & ~1))
+    if post:
+        put(out, POST_CALL, thumb_bl(POST_CALL, STOCK_POST), thumb_bl(POST_CALL, post & ~1))
     if aod:
         put(out, AOD_CALL, thumb_bl(AOD_CALL, STOCK_AOD_ENTER), thumb_bl(AOD_CALL, aod & ~1))
     if key:
@@ -733,8 +738,8 @@ def add_stub_wp3(out: bytearray, stub: bytes) -> None:
 
 def add_emoji(out: bytearray, font: bytes) -> None:
     """Appends the font as a ROM (wp2apps.emoji.rom) and points the stub header's emoji_rom at it; the stub (header
-    version 14) hands it to the stock reader when no pack is installed (docs/emoji.md "Built in")."""
-    from . import emoji  # ponytail: emoji imports install, which imports this module
+    version 14) hands it to the stock reader (docs/emoji.md)."""
+    from . import emoji  # the parameter of patch() has the name
     if struct.unpack_from("<I", out, STUB_OFFSET + 4)[0] < 14:
         raise ValueError("built-in emoji need stub header version 14")
     out += bytes(-len(out) % 4)

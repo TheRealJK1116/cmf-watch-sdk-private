@@ -441,8 +441,10 @@ can't be read back. So the stub answers its own release:
   the stub's function, 0 on the Watch 3 Pro. Order: the OTA, then the loader; each works with the other's old version
   (`alarm` answers `-95`).
 - Stub 29 (no ABI bump): 24 slots on the Watch Pro 2 as well ("24 app slots on the Watch Pro 2" below).
-- Stub 30 (no ABI bump): built-in emoji (`docs/emoji.md`, "Built in"). Stub header version 14 adds `emoji_rom`. Order:
+- Stub 30 (no ABI bump): built-in emoji (`docs/emoji.md`). Stub header version 14 adds `emoji_rom`. Order:
   the OTA only.
+- The release after stub 32 (no ABI bump): emoji packs are gone. `0xFD` answers `BadRequest`, a pack left on the watch is
+  deleted at boot, and the loader's `emoji_read` reads the stock font only. Order: any.
 - Stub 31 (no ABI bump): an alert when the phone disconnects (a double buzz and a "Bluetooth" notification, not under
   do-not-disturb), off until the `disconn-alert` example turns it on with its file `d_on`. Stub header version 15 adds
   the three hooks of the stock's disconnect paths (`fw/wp2-stub/src/ble.rs`). Order: the OTA only.
@@ -470,7 +472,8 @@ can't be read back. So the stub answers its own release:
   `0x6000` and `STUB_MAX` to `0x7000`. Stub 14 with Grid View is `0x5CE2` bytes (Cinder's `0x6212`, over the region):
   the region went to `0x8000` and `STUB_MAX` to `0x9000`. Stub 25 with the double press and the Settings row is
   `0x81BD` bytes for Cinder (over the region, the FMC one `0x6AA4`): the region went to `0xA000` and `STUB_MAX` to
-  `0xB000`.
+  `0xB000`. Stub 33 with Cinder's page dots is `0x9F1F` bytes (225 short of the region, and CI's compiler differs):
+  the region went to `0xC000` and `STUB_MAX` to `0xD000`.
   The phone's `0x906D` view card carries the id as `u16` LE: `02 00 07 01` is slot 15's page.
 - **Widgets.** `0x40` with `param_id = slot + 1`, so `1..16`.
 - **Loader.** Reads the stub's release from `StubRam.stub_version` behind `version_magic = "WPSV"` (stub 8 sets both
@@ -495,10 +498,10 @@ can't be read back. So the stub answers its own release:
   the Watch 3 Pro stub accepts app slots `0..23` in `INFO`, `BEGIN`, `DELETE` and `MSG`; the Watch Pro 2 stub stays at
   `0..15` and answers `BadRequest` (1) for `16..23`. The host reads the stub version and the model byte (`INFO` slot
   `0xFE`; the Watch 3 Pro stub sends model 2): stub `>= 26` on model 2 → 24 slots, else the 16/8 rule above
-  (`install.slots`). Stub 21 on a Watch 3 Pro is 16. Slot numbers stay bytes; `0xFD`, `0xFE`, `0xFF` (emoji, stub,
+  (`install.slots`). Stub 21 on a Watch 3 Pro is 16. Slot numbers stay bytes; `0xFD`, `0xFE`, `0xFF` (the old emoji pack, stub,
   loader) keep their meaning and no code treats `16..23` as special.
 - **Files.** One character per slot, `layout::slot_name`: `0`..`9`, `A`..`F` for `0..15` as before, then `G H I J K
-  N O P` for `16..23` (`L` is the loader, `M` the emoji pack, `S` figOS's shell). Slots `0..15` keep their names, so nothing moves on the
+  N O P` for `16..23` (`L` is the loader, `M` the old emoji pack, `S` figOS's shell). Slots `0..15` keep their names, so nothing moves on the
   OTA.
 - **No pages, no widgets, no `PUSH` on the Watch 3 Pro** (milestone M3), so the 8 new slots add no view ids, no
   `wgt_reg` params and no `StubRam` bytes: `push_at` stays 16 entries (the Watch Pro 2's), and `StubRam` keeps its
@@ -589,8 +592,8 @@ byte); 2 write (replaces), 3 append, `rest`
 
 ## Emoji (loader 6, no ABI bump)
 
-`Api::emoji_read(skip, buf)` reads the emoji font the stock notifications draw from byte `skip`: the installed emoji
-pack (`/NAND:/wp2apps/M.pkg`, [emoji.md](emoji.md)) or else the stock `/NAND:C/emoji28.font` (52 emoji). FILE `cmd` 5 with the name `emoji`; `-22` on an older loader.
+`Api::emoji_read(skip, buf)` reads the stock emoji font `/NAND:C/emoji28.font` (52 emoji, not the firmware's built-in ones,
+[emoji.md](emoji.md)) from byte `skip`. FILE `cmd` 5 with the name `emoji`; `-22` on an older loader.
 `cmf_wp2_ui` draws them in text and offers an emoji keyboard.
 
 ## Audio (loader of 2026-11-21, no ABI bump)
