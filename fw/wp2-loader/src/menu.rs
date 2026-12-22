@@ -119,6 +119,9 @@ pub fn scan() -> [Option<Entry>; ROWS] {
     out
 }
 
+/// Exit code of an app stopped by a CPU fault (crash.rs).
+pub const CRASHED: i32 = -1000;
+
 // Label texts, NUL-terminated for lv_label_set_text.
 pub type Text = [u8; 26];
 
@@ -140,6 +143,11 @@ pub fn initial(e: &Entry) -> Text {
 }
 
 pub fn error_text(code: i32) -> Text {
+    if code == CRASHED {
+        let mut t = [0; 26];
+        t[..7].copy_from_slice(b"Crashed");
+        return t;
+    }
     num(b"Error ", code < 0, code.unsigned_abs())
 }
 
@@ -814,6 +822,7 @@ mod tests {
         assert_eq!(cstr(&error_text(-12)), b"Error -12");
         assert_eq!(cstr(&error_text(i32::MIN)), b"Error -2147483648");
         assert_eq!(cstr(&error_text(5)), b"Error 5");
+        assert_eq!(cstr(&error_text(CRASHED)), b"Crashed");
         assert_eq!(cstr(&version_text(0)), b"v0");
         assert!(version_fits(99) && !version_fits(100));
         assert_eq!(cstr(&version_text(u32::MAX)), b"v4294967295");

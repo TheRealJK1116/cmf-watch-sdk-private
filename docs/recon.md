@@ -916,6 +916,21 @@ Other paths:
 Not yet tried on hardware: unlist (delete); a set while the watch is in face edit mode (`WFM in EditMode` suggests the
 handler waits for it); dropping the active face (the code takes the entry at `idx`, so pick another `idx`).
 
+## App crashes
+
+`fw/wp2-loader/src/crash.rs`, loader only (no stub change). Before it, a CPU fault of an app rebooted the watch, and
+with that app as the face or a page every boot did it again (emulator: 4 boots in 40 s with `crash-probe` as the face).
+
+| Item | Finding | Confidence |
+|---|---|---|
+| Vector table | VTOR = `0x2FFB4A00` (SRAM, writable), copied from app.bin `+0x200`. HardFault, MemManage, BusFault and UsageFault all go to `0x10105C2C` (Zephyr `z_arm_fault`: r0 = MSP, r1 = PSP, r2 = EXC_RETURN → `0x10105984`), which flushes the storage, logs and resets the watch | high (static + emulator) |
+| Catch | while an app runs the four vectors are the loader's. A fault from thread mode on the process stack, with PSP inside the app's thread buffer and BASEPRI 0, gets its CFSR/HFSR bits and the pending lazy FP save cleared and returns to a fresh frame at the top of the app's stack, which parks the thread with exit code -1000. The UI tick then stops the app as for any exit. Any other fault goes to the stock handler with its registers as they were | high (emulator, both models) |
+| Not covered | a fault on another thread (stock LVGL code on something the app gave it), a stock assert or heap panic, memory the app broke before it faulted, a stock lock the app held inside an API call | - |
+| Auto-start guard | the face and a page start with the watch. `/NAND:/wp2apps/face.grd` and `page.grd` hold the flag of `wfguard.rs` (the same stages and rules), id = the package's body checksum. Written only for a start in the first 120 s after boot, so later starts cost no NAND write; deleted after 65 s, or when the view goes away. A refused face: `face` is deleted and PRELOAD fails, so the stub shows the stock face. A refused page: PRELOAD fails, the flag stays | high (emulator) |
+| Back to the stock face | the stock's `0x1005DAAC` (enter clock, no arguments) from a one-shot `lv_timer`, a jump 16 → 16 | high (emulator) |
+
+Tests: `tests/test_crash_e2e.py`. Not yet on hardware.
+
 ## Watch face boot guard (stub 9)
 
 A face that faults the stock while it loads at boot made the watch loop: fault, panic, reboot, the same face again

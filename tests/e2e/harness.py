@@ -563,14 +563,14 @@ def heavy_face_fixtures() -> Path:
     raise RuntimeError(f"no top-10 face survives the stock walk: {rejected}")
 
 
-def write_file(emu: Emu, path: bytes, offset: int, data: bytes):
+def write_file(emu: Emu, path: bytes, offset: int, data: bytes, create: bool = False):
     """Overwrites bytes of a NAND file with the stock fs calls, in ui_service (the thread that loads packages)."""
     file, name, buf = STUB_RAM + 0xE40, STUB_RAM + 0xE20, STUB_RAM + 0xE70  # past StubRam (<= 0xE00), spin at 0xE00
     emu.poke(name, path + b"\0")
     emu.poke(file, bytes(0x2C))
     emu.poke(buf, data)
     ui = b"ui_s"
-    if emu.call(FS_OPEN, file, name, 3, thread=ui):  # FS_O_RDWR
+    if emu.call(FS_OPEN, file, name, 0x13 if create else 3, thread=ui):  # FS_O_RDWR, FS_O_CREATE
         raise RuntimeError(f"fs_open {path!r} failed")
     try:
         if emu.call(FS_SEEK, file, offset, 0, thread=ui) or emu.call(FS_WRITE, file, buf, len(data), thread=ui) != len(data):

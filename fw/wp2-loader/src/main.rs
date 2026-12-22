@@ -10,6 +10,8 @@ macro_rules! stock {
 #[cfg(target_os = "none")]
 mod app;
 #[cfg(target_os = "none")]
+mod crash;
+#[cfg(target_os = "none")]
 mod display;
 #[cfg(target_os = "none")]
 mod accent;
@@ -136,7 +138,20 @@ mod view {
     #[unsafe(link_section = ".entry")]
     pub extern "C" fn loader_main(view_id: u32, msg: u32, data: *mut c_void) -> i32 {
         match msg {
-            PRELOAD => ui::preload(view_id),
+            PRELOAD => {
+                #[cfg(not(feature = "wp3"))]
+                if let Some(slot) = crate::plat::view::page_slot(view_id) {
+                    let face = is_face(view_id);
+                    if !crate::crash::guard::allows(slot, face) {
+                        // the stock face from now on; a page stays refused until its app is updated or added again
+                        if face {
+                            set_face(None);
+                        }
+                        return -1;
+                    }
+                }
+                ui::preload(view_id)
+            }
             LAYOUT => {
                 let scr = ui::layout(data, input_cb, tick);
                 #[cfg(not(feature = "wp3"))]
@@ -204,6 +219,8 @@ mod view {
             DELETE => {
                 swipe::clear();
                 app::stop_app();
+                #[cfg(not(feature = "wp3"))]
+                crate::crash::guard::disarm();
                 crate::display::set_suspended(false);
                 crate::display::set_ambient(false);
                 hold_face(false);
@@ -361,9 +378,13 @@ mod view {
     // handler"), from a one-shot LVGL timer: it deletes this view at once, so this block's code and timer must not be
     // on the stack then. It reads no argument (the timer passes itself)
     fn back_later() {
+        later(crate::plat::HEAP_MODEL.view_pop)
+    }
+
+    // a stock function that takes no argument, once, from an LVGL timer
+    fn later(f: u32) {
         const REPEAT_COUNT: usize = 0x10; // lv_timer_t (docs/recon-lvgl.md)
-        let pop = crate::plat::HEAP_MODEL.view_pop;
-        let t = stock!(crate::plat::stock::LV_TIMER_CREATE, fn(u32, u32, *mut c_void) -> *mut u8)(pop, 0, core::ptr::null_mut());
+        let t = stock!(crate::plat::stock::LV_TIMER_CREATE, fn(u32, u32, *mut c_void) -> *mut u8)(f, 0, core::ptr::null_mut());
         if !t.is_null() {
             unsafe { (t.add(REPEAT_COUNT) as *mut i32).write(1) };
         }
@@ -433,10 +454,33 @@ mod view {
             return;
         };
         m.launched = row;
+        #[cfg(not(feature = "wp3"))]
+        crate::crash::guard::arm();
         match app::launch(slot) {
             Ok(()) => show_app(true),
             Err(code) => fail(row, code),
         }
+    }
+
+    // The face or page app ended with an error: started again at once, and after the third time in a row the stock face
+    // comes back; a page shows the error and starts again when it is swiped in. True = done here.
+    #[cfg(not(feature = "wp3"))]
+    fn page_failed(m: &mut Menu) -> bool {
+        let Some(slot) = m.page else { return false };
+        if crate::crash::guard::retry() {
+            launch_page(m, slot);
+            return true;
+        }
+        if is_face(crate::display::view()) {
+            set_face(None);
+            later(crate::plat::stock::ENTER_CLOCK);
+        }
+        false
+    }
+
+    #[cfg(not(feature = "wp3"))]
+    fn is_face(view_id: u32) -> bool {
+        view_id == u32::from(wp2_core::cards::FACE_VIEW)
     }
 
     // LONG_PRESSED on a menu row: what the app declared (widget, page) on or off, delete, cancel
@@ -545,8 +589,14 @@ mod view {
         match answer {
             // ponytail: a full list (8 cards) just leaves it as it is
             #[cfg(not(feature = "wp3"))] ASK_WIDGET => return edit_cards(|c| drop(cards::toggle_widget(c, entry.slot))),
-            #[cfg(not(feature = "wp3"))] ASK_PAGE => return edit_cards(|c| drop(cards::toggle_page(c, entry.slot))),
-            ASK_FACE => return set_face((face_slot() != Some(entry.slot)).then_some(entry.slot)),
+            #[cfg(not(feature = "wp3"))] ASK_PAGE => {
+                fs::unlink(crate::crash::guard::path(false)); // picked again: a new chance after a crash
+                return edit_cards(|c| drop(cards::toggle_page(c, entry.slot)));
+            }
+            #[cfg(not(feature = "wp3"))] ASK_FACE => {
+                fs::unlink(crate::crash::guard::path(true));
+                return set_face((face_slot() != Some(entry.slot)).then_some(entry.slot));
+            }
             ASK_DELETE => {}
             _ => return,
         }
@@ -602,6 +652,8 @@ mod view {
 
     extern "C" fn tick(_timer: *mut c_void) {
         crate::lv::tick();
+        #[cfg(not(feature = "wp3"))]
+        crate::crash::guard::tick();
         let m = st();
         let root = crate::lv::root();
         let frame = if root.is_null() { ui::image() } else { root };
@@ -642,6 +694,10 @@ mod view {
                 // a frame swiped out stays out until the pop draws the list; else it is back in place for the menu
                 if back && failed.is_none() { swipe::forget() } else { swipe::reset() }
                 app::stop_app();
+                #[cfg(not(feature = "wp3"))]
+                if failed.is_some() && page_failed(m) {
+                    return;
+                }
                 if let Some(code) = failed {
                     show_app(false);
                     fail(m.launched, code); // stays on the menu, which shows the error

@@ -275,7 +275,8 @@ fn rgb(r: u32, g: u32, b: u32) -> u16 {
 | Floats | compile to soft-float library calls (target is `eabi`, not `eabihf`): an `f32` multiply linked `__aeabi_fmul` and grew `.text` by ~600 B. No shipped app uses floats on the device; use integers and fixed point (`sin`/`cos` in Q14 in `agent-glow/src/glow.rs`) | build check in this guide's scratch |
 | Formatting | `core::fmt::Write` into a fixed buffer works (`Line` in `vibration-lab/src/main.rs`, `Buf` in `api-demo/src/main.rs`); it costs code size. herdr-agents formats digits by hand | |
 | Thread | one Zephyr thread at priority 14, the lowest preemptible (idle is 15): stock BLE, UI and sensors preempt the app, so a busy app does not freeze the watch, but it burns battery and starves `standby` | `fw/wp2-loader/src/app.rs`, `APP_PRIO` |
-| Panic | the SDK handler turns the motor off and exits with `-1` (menu: `Error -1`). A CPU fault is not caught | `sdk/cmf-wp2-app/src/lib.rs` |
+| Panic | the SDK handler turns the motor off and exits with `-1` (menu: `Error -1`) | `sdk/cmf-wp2-app/src/lib.rs` |
+| CPU fault | the loader ends the app and shows `Crashed`; the watch goes on. An older loader reboots the watch, and so does any loader when the app has broken stock memory first or hangs the watch | `fw/wp2-loader/src/crash.rs` |
 | ABI | an app built with this SDK needs a 1.1 loader; on a 1.0 loader `main` never runs and the menu shows `Error -2` | `__start` in `lib.rs` |
 
 ### Memory
@@ -592,6 +593,9 @@ An app can also be the watch face itself (stub 27, Cinder and FMC).
   the watch, swiping to the cards gives `PAUSE`, back `RESUME`. Every stock way home (the crown press, return to face,
   waking up) lands on it.
 - Deleting the app gives the stock face back; so does a missing package or a loader that does not load.
+- A face that ends with an error starts again; the third time in a row within 65 s gives the stock face back. So does a
+  face that takes the watch down: once in its first 3 s, or three boots in a row before its 65th second. A page is not
+  started any more then, until its app is updated or "Page" is tapped again (`docs/recon.md`, "App crashes").
 - The selection is `/NAND:/wp2apps/face` (one byte, the slot), written by the loader's sheet.
 - A face shows the time itself: call `api.status_bar(false)`, or the loader's status-bar time sits over it.
 - Always-on display: with the watch's AOD setting on, screen-off keeps the panel lit and sends `AOD` (`delta` 1); the

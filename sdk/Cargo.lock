@@ -60,6 +60,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "crash-probe"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app",
+]
+
+[[package]]
 name = "direct-cube"
 version = "0.1.0"
 dependencies = [

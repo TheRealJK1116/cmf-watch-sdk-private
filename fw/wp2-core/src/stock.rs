@@ -314,3 +314,5 @@ pub const STREAM_FREE: u32 = 0x101C_E0EB;
 pub const PS_ALLOC: u32 = 0x1018_8519;
 pub const PS_FREE: u32 = 0x1018_8579;
 // Watch face manager and data_storage: wfguard.rs (Device)
+// to the clock view from anywhere (a jump: every view above goes; docs/recon.md, "Clock entry points"); no arguments
+pub const ENTER_CLOCK: u32 = 0x1005_DAAD;
