@@ -315,12 +315,10 @@ pub fn file(cmd: wp2_core::lvcmd::FileCmd, batch: (*mut u8, usize)) -> i32 {
     path[n + 2] = b'_';
     n += 3;
     path[n..n + name.len()].copy_from_slice(name);
-    let emoji = matches!(cmd, FileCmd::Emoji { .. });
-    if emoji {
-        // the emoji pack the text font draws from (stub 15, docs/emoji.md), else the stock's own; read in place
-        let pack = wp2_core::layout::slot_path(wp2_core::layout::EMOJI_SLOT, false);
+    if matches!(cmd, FileCmd::Emoji { .. }) {
+        let font = b"/NAND:C/emoji28.font\0"; // the stock's own, read in place
         path = [0; 48];
-        path[..pack.len()].copy_from_slice(&pack);
+        path[..font.len()].copy_from_slice(font);
     }
     let mut f: fs::File = [0; 0x2C];
     if !matches!(cmd, FileCmd::Read { .. } | FileCmd::Emoji { .. }) {
@@ -337,10 +335,7 @@ pub fn file(cmd: wp2_core::lvcmd::FileCmd, batch: (*mut u8, usize)) -> i32 {
                     fs::close(&mut rd.f);
                 }
                 rd.open = false;
-                let mut rc = fs::open(&mut rd.f, &path, fs::READ);
-                if rc < 0 && emoji {
-                    rc = fs::open(&mut rd.f, b"/NAND:C/emoji28.font\0", fs::READ);
-                }
+                let rc = fs::open(&mut rd.f, &path, fs::READ);
                 if rc < 0 {
                     return rc;
                 }

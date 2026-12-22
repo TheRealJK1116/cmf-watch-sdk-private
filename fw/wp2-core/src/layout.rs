@@ -63,12 +63,13 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 28 = alarms for apps (fw/wp2-stub/src/alarm.rs, StubRam.alarm); the Watch 3 Pro stub is unchanged
 // 29 = 24 app slots on the Watch Pro 2 too: pages on views 0xF8..0x10F, PUSH for 16..23 (StubRam::push_at_hi)
 // 30 = built-in emoji: with no pack installed the reader gets the firmware's own font from flash (emoji_rom,
-//      docs/emoji.md "Built in"); stub header version 14
+//      docs/emoji.md); stub header version 14
 // 31 = BLE disconnect alert: a buzz and a notification when the phone goes, for the owner who turned it on in the
 //      disconn-alert app (its file /NAND:/wp2apps/<slot>_d_on, ble.rs), not under do-not-disturb; stub header version 15
 // 32 = Watch 3 Pro widget cards and app pages: the app widget (wgt_reg 0x18 in a relocated table), page views
 //      0x151 + slot, PUSH for all 24 slots, long press in the stock app list opens the loader's sheet; the Watch Pro 2
 //      stub is unchanged
+// next = emoji packs are gone: EMOJI_SLOT answers BadRequest, a pack left on the watch is deleted at boot (emoji.rs)
 pub const STUB_VERSION: u32 = 32;
 // this build's stub takes every model's slot count
 const _: () = assert!(STUB_VERSION >= crate::model::WP2.slots_stub && STUB_VERSION >= crate::model::WP3.slots_stub);
@@ -76,7 +77,8 @@ const _: () = assert!(STUB_VERSION >= crate::model::WP2.slots_stub && STUB_VERSI
 pub const STUB_WP3_CARDS: u32 = 32;
 // INFO for this slot answers the stub's version instead of a package header; an older stub answers BadRequest
 pub const STUB_SLOT: u8 = 0xFE;
-// stub 15: BEGIN/DELETE for this slot install or remove the emoji pack, /NAND:/wp2apps/M.pkg (docs/emoji.md)
+// the emoji pack of stubs 15..32, /NAND:/wp2apps/M.pkg: refused now, and the file deleted at boot. Not to be reused: an
+// old host may still send a pack to it
 pub const EMOJI_SLOT: u8 = 0xFD;
 // the figOS shell, /NAND:/wp2apps/S.pkg: a KIND_SHELL package the loader starts in place of the face
 pub const SHELL_SLOT: u8 = 0xFC;
@@ -130,7 +132,7 @@ pub const WIDGET_TITLE: usize = 24;
 pub const DOUBLE_PATH: &[u8] = b"/NAND:/wp2apps/dbl.cfg\0";
 
 // The one character that names a slot's files: 0..9, A..F for 0..15 (as before stub 26), G..K, N..P for 16..23 (L is
-// the loader, M the emoji pack); `_` for anything else, which no stub installs (`proto::parse`).
+// the loader, M the old emoji pack); `_` for anything else, which no stub installs (`proto::parse`).
 pub const SLOT_NAMES: &[u8; SLOTS_MAX as usize] = b"0123456789ABCDEFGHIJKNOP";
 
 pub fn slot_name(slot: u8) -> u8 {

@@ -1,29 +1,19 @@
-// Emoji pack (docs/emoji.md): the stock text font sans32 takes its emoji from the font that FUN_10182950 opens at
-// boot. Its `bl fs_open` (0x101829A8) comes here: the pack in EMOJI_SLOT when one is installed, else the stock
-// file it asked for. The stock path still names the font everywhere else (its 24 KiB glyph cache size is looked up
-// by that name).
-//
-// Header version 14: a firmware can carry its own emoji in flash (`emoji_rom`, written by wp2apps; docs/emoji.md
-// "Built in"). With no pack installed the open hands the reader a file of its own: a mount whose file system table
+// Built-in emoji (docs/emoji.md): the stock text font sans32 takes its emoji from the font that FUN_10182950 opens at
+// boot. Its `bl fs_open` (0x101829A8) comes here. A firmware can carry its own emoji in flash (`emoji_rom`, header
+// version 14, written by wp2apps): the open then hands the reader a file of its own, a mount whose file system table
 // reads the font out of the ROM. Zephyr's fs_read/fs_seek/fs_tell/fs_close call `file.mp->fs->read` etc., so the
-// stock reader needs no other hook. The position lives in `file.filep`.
+// stock reader needs no other hook. The position lives in `file.filep`. Without a ROM it is the stock file. The stock
+// path still names the font everywhere else (its 24 KiB glyph cache size is looked up by that name).
 use core::mem::transmute;
 use wp2_core::emoji::{Rom, ROM_HEAD};
-use wp2_core::fs::{self, File};
+use wp2_core::fs;
 use wp2_core::layout::{data_path, slot_path, EMOJI_SLOT};
 use wp2_core::stock::FS_OPEN;
 
-const ENOENT: i32 = -2;
-
 pub extern "C" fn wp2_emoji_open(file: *mut u8, path: *const u8, flags: u32) -> i32 {
-    let open: extern "C" fn(*mut u8, *const u8, u32) -> i32 = unsafe { transmute(FS_OPEN as usize) };
-    let pack = slot_path(EMOJI_SLOT, false);
-    apply_pending(&pack);
-    // a failed open leaves the file object free again (fs_open clears its mount on error)
-    let rc = open(file, pack.as_ptr(), flags);
-    if rc >= 0 {
-        return rc;
-    }
+    // an emoji pack installed on stubs 15..32 (up to 2.8 MB), and one that waited for this boot: no longer read
+    fs::unlink(&slot_path(EMOJI_SLOT, false));
+    fs::unlink(&data_path(EMOJI_SLOT, true));
     if rom().is_some() {
         // what fs_open sets: filep, mp, flags, and the "open" byte at 9 that fs_close clears
         unsafe {
@@ -34,6 +24,7 @@ pub extern "C" fn wp2_emoji_open(file: *mut u8, path: *const u8, flags: u32) -> 
         }
         return 0;
     }
+    let open: extern "C" fn(*mut u8, *const u8, u32) -> i32 = unsafe { transmute(FS_OPEN as usize) };
     open(file, path, flags)
 }
 
@@ -104,25 +95,4 @@ extern "C" fn rom_tell(file: *mut u32) -> i32 {
 
 extern "C" fn rom_close(_: *mut u32) -> i32 {
     0
-}
-
-// The reader keeps M.pkg open from boot on, and FAT refuses to unlink or replace an open file: an install leaves its
-// checked pack in M.new, a removal an empty M.new (ble.rs), and the next boot applies it here, before the open.
-// If M.pkg is still busy (an open after boot) M.new waits for a later boot.
-fn apply_pending(pack: &[u8]) {
-    let new = data_path(EMOJI_SLOT, true);
-    let mut f: File = [0; 0x2C];
-    if fs::open(&mut f, &new, fs::READ) < 0 {
-        return;
-    }
-    let mut b = [0u8; 1];
-    let install = fs::read(&mut f, &mut b) == 1;
-    fs::close(&mut f);
-    let rc = fs::unlink(pack);
-    if rc < 0 && rc != ENOENT {
-        return;
-    }
-    if !install || fs::rename(&new, pack) < 0 {
-        fs::unlink(&new);
-    }
 }
