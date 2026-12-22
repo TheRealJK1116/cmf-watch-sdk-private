@@ -24,7 +24,8 @@ pub extern "C" fn wp2_key(view: u32, key: u32) -> u32 {
         let double = ram.press_at != 0 && now.wrapping_sub(ram.press_at) < DOUBLE_MS;
         ram.press_at = if double { 0 } else { now };
         if let (true, Some(slot)) = (double && view != LOADER_VIEW, picked()) {
-            ram.launch = slot + 1;
+            // LAUNCH_BACK: the app's end and the back swipe pop to where the presses were, not to the loader's menu
+            ram.launch = (slot + 1) | wp2_core::layout::LAUNCH_BACK;
             let open: extern "C" fn(u32, u32) -> i32 = unsafe { transmute(OPEN_VIEW) };
             open(LOADER_VIEW, 0);
             return 0;

@@ -91,6 +91,12 @@ def cli_out(args) -> str:
     out = io.StringIO()
     with redirect_stdout(out):
         code = cli(args)
+    # a BLE command fails now and then with an empty error (connect or first frame lost, more under host load): once more
+    if code and "--hci-port" in map(str, args):
+        time.sleep(3)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cli(args)
     if code:
         raise RuntimeError(f"wp2apps {' '.join(map(str, args))} exited with {code}")
     return out.getvalue()
