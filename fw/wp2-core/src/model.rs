@@ -165,8 +165,11 @@ model! {
     menu_view: u32 = Id,
     /// app page views are page_view_base + slot (app_slots of them)
     page_view_base: u32 = Id,
-    /// app slots from stub 26 (layout::StubRam::slots; earlier stubs take 16 or 8): files, rows, the order table
+    /// app slots from stub `slots_stub` on (layout::StubRam::slots; earlier stubs take 16 or 8): files, rows, the
+    /// order table
     app_slots: u32 = Val,
+    /// the first stub that takes `app_slots` on this model
+    slots_stub: u32 = Val,
     view_msg_preload: Option<u32> = Val,
     view_msg_layout: Option<u32> = Val,
     view_msg_delete: Option<u32> = Val,
@@ -512,8 +515,10 @@ pub const WP2: Model = Model {
     stock_view_id_max: 0xED,
     menu_view: layout::VIEW_ID as u32,
     page_view_base: cards::PAGE_VIEW as u32,
-    // stub 8's 16: views 0xF8..0x107 are taken by pages, 0x108 on is not checked against the stock table
-    app_slots: 16,
+    // stub 29: 24, pages on views 0xF8..0x10F (stub 8..28: 16). The stock view ids end at 0xED; msgbox ids are not
+    // view ids (mids 252 and 262 = pages 4 and 14 since stub 8), and the loader's wake lock is menu_view alone
+    app_slots: 24,
+    slots_stub: 29,
     // mirrors wp2-loader main.rs (view proc messages)
     view_msg_preload: Some(2),
     view_msg_layout: Some(3),
@@ -867,6 +872,7 @@ pub const WP3: Model = Model {
     // stub 26: 8 more slots on this model (no pages here, so no new view ids; the page range 0x151..0x168 stays
     // above the wake-lock bound all the same). Storage: docs/recon.md "Watch 3 Pro: 24 app slots"
     app_slots: 24,
+    slots_stub: 26,
     // source: emu (gdb): breakpoints on view_send 0x101A132D, view_key 0x101A3E45 and a word-1 proc record: preload,
     // layout, delete, focus, defocus and key as on WP2 (goodbye_view's proc compares 2, 3, 4)
     view_msg_preload: Some(2),
@@ -1324,8 +1330,8 @@ mod tests {
         assert_eq!(WP3.menu_view, 0x147);
         assert!([0x147, 0x148, 0x14A, 0x14B, 0x14C].contains(&WP3.menu_view));
         assert!(WP3.page_view_base > 0x150);
-        assert_eq!(stub_views(&WP2), [0xF0, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF, 0x100, 0x101, 0x102,
-            0x103, 0x104, 0x105, 0x106, 0x107]);
+        let pages: Vec<u32> = (0xF8..0x110).collect();
+        assert_eq!(stub_views(&WP2), [&[0xF0][..], &pages].concat());
         assert_eq!(cards::page_slot(WP2.page_view_base + 3), Some(3));
     }
 

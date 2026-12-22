@@ -244,7 +244,7 @@ class Verifier:
         self.check("view_rec_proc", m.view_rec_proc == 4 and word1 > 0,
                    f"{word1} stock records use word 1 with word 2 = 0, the stub's form")
         self.check("stock_view_id_max", max(ids) == m.stock_view_id_max, f"max stock id {max(ids):#x}")
-        stub = [m.menu_view, *range(m.page_view_base, m.page_view_base + 16)]
+        stub = [m.menu_view, *range(m.page_view_base, m.page_view_base + m.app_slots)]
         clash = sorted(set(stub) & set(ids))
         for f in ("menu_view", "page_view_base"):
             self.check(f, not clash, "clear of every stock view id" if not clash else f"collides {clash}")
@@ -622,7 +622,7 @@ class ModelJsonTest(unittest.TestCase):
         self.assertEqual(m.view_start_literals, list(fw.VIEW_START_LITERALS))
         self.assertEqual(m.view_end_literals, list(fw.VIEW_END_LITERALS))
         self.assertEqual(m.menu_view, fw.VIEW_ID)
-        self.assertEqual(range(m.page_view_base, m.page_view_base + 16), fw.PAGE_VIEWS)
+        self.assertEqual(range(m.page_view_base, m.page_view_base + m.app_slots), fw.PAGE_VIEWS)
         self.assertEqual((m.ble_call, m.read_payload), (fw.BLE_CALL, fw.STOCK_BLE_READ | 1))
         self.assertEqual((m.applist_hook_slot, m.applist_layout), (fw.APPLIST_LAYOUT, fw.STOCK_APPLIST_LAYOUT))
         self.assertEqual((m.wgt_reg, m.wgt_free_id), (fw.WGT_REG, fw.WGT_ID))
