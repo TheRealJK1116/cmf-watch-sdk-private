@@ -66,6 +66,7 @@ pub extern "C" fn wp2_view_proc(view_id: u32, msg: u32, data: *mut c_void) -> i3
     let rc = loader(ram)(view_id, msg, data);
     if msg == DELETE {
         ram.loader_focus = 0;
+        ram.note_slot = 0; // an app may have written `ncfg` (notes.rs)
         release(ram);
         ram.loader_state = 0;
     }
@@ -79,6 +80,7 @@ fn load_loader(ram: &mut StubRam, view_id: u32, data: *mut c_void) -> i32 {
     if ram.loader_state == 1 {
         // another view's, or a second PRELOAD without DELETE: let the old instance free its framebuffer first
         loader(ram)(view_id, DELETE, core::ptr::null_mut());
+        ram.note_slot = 0; // its app may have written `ncfg` (notes.rs)
     }
     release(ram);
     match load(LOADER_SLOT, &mut ram.load_file, &mut ram.load_scratch) {
@@ -90,6 +92,7 @@ fn load_loader(ram: &mut StubRam, view_id: u32, data: *mut c_void) -> i32 {
         }
         Err(e) => {
             ram.loader_state = if e == E_NOMEM { 3 } else { 2 };
+            ram.shortcut = 0;
             ram.launch = 0; // a widget tap must not start its app on a later, unrelated menu open
             return REFUSE;
         }

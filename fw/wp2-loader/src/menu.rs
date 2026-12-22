@@ -249,7 +249,7 @@ pub fn size_text(bytes: u32) -> Text {
     t
 }
 
-// the double press picker's "Off" row: its CLICKED user data, past every app row
+// the double press picker's "Off" row: its CLICKED user data, past every app row; then the actions (stub 36)
 pub const PICK_OFF: usize = ROWS;
 
 // "No apps" sits where row 0 would
@@ -266,6 +266,7 @@ pub mod lv {
     use crate::plat::fs;
     use crate::plat::heap::{self, RES};
     use crate::plat::load::sync_psram;
+    use wp2_core::layout::{DOUBLE_ACTION, DOUBLE_ACTIONS};
     use wp2_core::pkg::{icon_ok, ICON_BYTES, ICON_DESC, ICON_SIDE};
     use crate::plat::stock::*;
 
@@ -491,7 +492,7 @@ pub mod lv {
         let accent = u32::from(crate::accent::effective().rgb);
         style(title, LV_STYLE_TEXT_COLOR, accent, 0);
         u.title = title;
-        let off = pick.is_some() as i32;
+        let mut off = pick.is_some() as i32;
         if let Some(cur) = pick {
             let row = panel(cont, COL_X, TOP, COL_W, ROW_H, ROW_BG);
             style(row, LV_STYLE_RADIUS, RADIUS as u32, 0);
@@ -500,6 +501,20 @@ pub mod lv {
             let l = label(row, TEXT_X, ty, NAME_W, lh, &text(b"Off"));
             if cur.is_none() {
                 style(l, LV_STYLE_TEXT_COLOR, accent, 0);
+            }
+            // what the stub does by itself, from 36 on
+            let actions = if crate::plat::stub_ram().version() >= 36 { &DOUBLE_ACTIONS[..] } else { &[] };
+            for (i, name) in actions.iter().enumerate() {
+                let row = panel(cont, COL_X, TOP + PITCH * off, COL_W, ROW_H, ROW_BG);
+                style(row, LV_STYLE_RADIUS, RADIUS as u32, 0);
+                style(row, LV_STYLE_BG_COLOR, ROW_PRESSED, STATE_PRESSED);
+                stock!(LV_OBJ_ADD_EVENT_CB, fn(Obj, Cb, u32, usize) -> *mut c_void)(row, click, CLICKED, PICK_OFF + 1 + i);
+                action_glyph(disc(row, ICON_X, ICON_X, ICON, LETTER_BG), i);
+                let l = label(row, TEXT_X, ty, NAME_W + 8 + VER_W, lh, &text(name));
+                if cur == Some(DOUBLE_ACTION + i as u8) {
+                    style(l, LV_STYLE_TEXT_COLOR, accent, 0);
+                }
+                off += 1;
             }
         }
         let mut rows = 0;
@@ -640,6 +655,37 @@ pub mod lv {
         style(o, LV_STYLE_RADIUS, radius as u32, 0);
         stock!(LV_OBJ_CLEAR_FLAG, fn(Obj, u32))(o, FLAG_CLICKABLE);
         o
+    }
+
+    // DOUBLE_ACTIONS on their 96 px circle
+    fn action_glyph(c: Obj, action: usize) {
+        match action {
+            // a torch: head, neck, handle with its switch
+            0 => {
+                bar(c, 31, 22, 34, 14, WHITE, 4);
+                bar(c, 37, 34, 22, 40, WHITE, 5);
+                bar(c, 45, 46, 6, 12, LETTER_BG, 3);
+            }
+            // play and pause: the triangle in steps, two bars
+            1 => {
+                for i in 0..7 {
+                    bar(c, 24 + 3 * i, 32 + 2 * i, 4, 32 - 4 * i, WHITE, 1);
+                }
+                bar(c, 53, 32, 7, 32, WHITE, 2);
+                bar(c, 66, 32, 7, 32, WHITE, 2);
+            }
+            // a moon
+            2 => {
+                disc(c, 25, 25, 46, WHITE);
+                disc(c, 40, 19, 38, LETTER_BG);
+            }
+            // a phone
+            _ => {
+                bar(c, 32, 20, 32, 56, WHITE, 7);
+                bar(c, 36, 28, 24, 36, LETTER_BG, 2);
+                bar(c, 44, 68, 8, 4, LETTER_BG, 2);
+            }
+        }
     }
 
     // 44 px glyphs at (x, y) of the row

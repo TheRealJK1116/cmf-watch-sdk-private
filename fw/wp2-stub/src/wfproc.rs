@@ -408,6 +408,7 @@ pub extern "C" fn wp2_wake() -> u32 {
     let ram = stub_ram();
     ram.wakes = ram.wakes.wrapping_add(1);
     ram.aod = 0;
+    crate::notes::archive(ram);
     r
 }
 

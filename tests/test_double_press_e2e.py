@@ -11,7 +11,7 @@ from unittest import skipUnless
 from tests.e2e import harness
 from tests.test_demo_e2e import save_png
 
-PICK_Y = lambda row: 180 + 128 * row  # picker rows: "Off", then the apps (wp2-loader menu.rs)
+OFF_Y, LAST_Y = 180, 116  # picker rows: "Off", the actions, the apps; the last one with the list at its end (menu.rs)
 RUNNING = harness.STUB_RAM + 6
 DOUBLE = b"/NAND:/wp2apps/dbl.cfg"
 FACE, SETTINGS = 16, 0x44
@@ -27,7 +27,7 @@ class DoublePressTest(unittest.TestCase):
             slots = {v["name"]: int(k) for k, v in json.loads(harness.cli_out(["list", "--hci-port", port]))["slots"].items()
                      if k != "L"}
             demo = slots["api-demo"]
-            row = sorted(slots, key=slots.get).index("api-demo") + 1  # after "Off"
+            self.assertEqual(max(slots.values()), demo, "api-demo is not the picker's last row")
             shot = lambda n: save_png(emu.run / f"{n}.png", *emu.frame())
             tap = lambda y, pause=3: emu.send(f"t 1 233 {y}", f"t 0 233 {y}", pause=pause)
             press = lambda: emu.send("c 1", "c 0", pause=3)
@@ -46,7 +46,10 @@ class DoublePressTest(unittest.TestCase):
             tap(ROW_Y)
             self.assertEqual(harness.focused(emu), 0xF0, "the row did not open the picker")
             shot("2-picker")
-            tap(PICK_Y(row))
+            for _ in range(5):
+                harness.swipe(emu, 233, 400, 233, 120, pause=0.5)
+            emu.sleep(1)
+            tap(LAST_Y)
             self.assertEqual(harness.read_file(emu, DOUBLE, 1), bytes([demo]))
             self.assertEqual(harness.focused(emu), SETTINGS, "the pick did not pop back to Settings")
             shot("3-settings-picked")
@@ -72,7 +75,7 @@ class DoublePressTest(unittest.TestCase):
 
             settings_end("5-settings-again")
             tap(ROW_Y)
-            tap(PICK_Y(0))  # Off
+            tap(OFF_Y)
             self.assertIsNone(harness.read_file(emu, DOUBLE, 1))
             shot("6-settings-off")
             press()

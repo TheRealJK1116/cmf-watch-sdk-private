@@ -1570,6 +1570,21 @@ Stub 25 (fw/wp2-stub/src/settings.rs, key.rs). Emulator, JX402 1.0.0.73.
 | Our row | 14th, below About, with row 0's watch icon. Its subtitle is `StubRam.pick_name`, read from `dbl.cfg` at layout. The loader's pop back lays Settings out again, so the subtitle is fresh | high (emulator) |
 | Double press | the launcher key callback (literal `0x1005E170` → `0x1005DB09`) gets `0x04000001` only when no view took it. A second press within 400 ms → `launch = slot + 1`, `OPEN_VIEW(0xF0)`. The first press stays the stock's (face → app list, else the clock) | high (emulator) |
 
+From stub 36 the byte may be an action (`layout::DOUBLE_ACTIONS`): ux2sys `0x4E` 1 / 2 (play / pause, by `0x4D`), the
+all-day do-not-disturb set `0x1C` {0 / 1} (its word: `0x380077F8 + 0xEC`), views `0x86` (flashlight) and `0x43` (find my
+phone). Cinder keeps `flash_light_view` for it.
+
+## Message popup: open and buzz
+
+Stub 36 (fw/wp2-stub/src/notes.rs). JX402 1.0.0.73.
+
+| Item | Finding | Confidence |
+|---|---|---|
+| Open | `FUN_100E58D0(mid)`, one caller: `bl` at `0x100D7496`, on the UI thread, for every message popup (mid `0x105`). Under do-not-disturb it returns before the buzz | high (emulator) |
+| Buzz | in it, `bl 0x100E08B8` (ux2sys set) at `0x100E595A` with prop `0x26` (motor), `&pattern`, 4 and `r4` = mid; `0x100E5948` sends `0xFFF` (stop) just before | high (emulator) |
+| Patterns | RAM table `0x380235B0`, count u16 at `+0x78` = 10, entries of 12 B: `on, off, count, gap` u16, `total` u32 ms. Entry 9 is empty and unused: ours. The player checks `total` when a pulse ends and before the next one starts | high (static), entry 9 in the emulator |
+| Player | `0x100FB330(dev, strength, pattern)`; the same pattern again without a stop in between goes on with the old counters | high (static) |
+
 ## Accent setting (loader of 2026-12-18): no new stock addresses
 
 The user's accent (docs/accent-color.md, "Setting") reads only the face list already recorded above, re-checked for

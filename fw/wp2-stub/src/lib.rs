@@ -10,6 +10,7 @@ pub mod dots;
 pub mod emoji;
 pub mod key;
 pub mod msg;
+pub mod notes;
 pub mod open;
 pub mod settings;
 pub mod swipe;
@@ -99,6 +100,9 @@ pub struct StubHeader {
     pub ancs_copy_title: Option<unsafe extern "C" fn()>,
     pub ancs_req_attrs: Option<extern "C" fn(u32, *mut u8, u32, u32) -> u32>,
     pub ancs_ds_notify: Option<extern "C" fn(u32, *const u8, u16) -> u32>,
+    /// version 18: the popup's open and its buzz (notes.rs); None keeps the stock calls
+    pub popup: Option<extern "C" fn(u32) -> u32>,
+    pub buzz: Option<unsafe extern "C" fn()>,
 }
 
 /// Where link.ld puts `.header`.
@@ -114,7 +118,7 @@ unsafe impl Sync for StubHeader {}
 /// The stock set of hooks; `wp2apps firmware` reads the header back (src/wp2apps/firmware.py, add_stub).
 pub const HEADER: StubHeader = StubHeader {
     magic: *b"WP2S",
-    version: 17,
+    version: 18,
     boot: wp2_boot,
     ble: ble::wp2_ble_default,
     view_proc: view::wp2_view_proc,
@@ -155,6 +159,8 @@ pub const HEADER: StubHeader = StubHeader {
     ancs_copy_title: Some(msg::wp2_ancs_copy_title),
     ancs_req_attrs: Some(msg::wp2_ancs_req_attrs),
     ancs_ds_notify: Some(msg::wp2_ancs_ds_notify),
+    popup: Some(notes::wp2_popup),
+    buzz: Some(notes::wp2_buzz),
 };
 
 // Replaces `bl 0x10146AA4` (ResFbHeap init, 4 of its 8 arguments on the stack) at 0x101884FA.

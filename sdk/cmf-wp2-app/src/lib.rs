@@ -53,6 +53,9 @@ pub const MOTION: u8 = 13;
 pub const AOD: u8 = 14;
 /// The app's [`Api::alarm`] is due. An app that did not run is started for it and gets this first.
 pub const ALARM: u8 = 15;
+/// The crown's double press started the app (Settings, "Double press"; stub 36): its first event. An app with one
+/// main action does it at once, e.g. runs the favourite scene.
+pub const SHORTCUT: u8 = 16;
 /// `BUTTON`'s `x`: 0 the crown press, 1 the back swipe (loader 3 on; before, both 0).
 pub const FROM_SWIPE: i16 = 1;
 
@@ -538,6 +541,28 @@ impl Api {
         self.record(&rec[..n + text.len()])
     }
 
+    /// What the app in `slot` (0..24) shows on its widget card, for a watch face or a page that shows other apps'
+    /// values: read from NAND when called, so once a minute at most. `None`: no app there, or an older loader.
+    pub fn app_widget(&self, slot: u8) -> Option<AppWidget> {
+        if self.abi_minor < 2 {
+            return None;
+        }
+        static mut BUF: [u8; 4 + APP_WIDGET_LEN] = [0; 4 + APP_WIDGET_LEN];
+        let buf = unsafe { &mut *core::ptr::addr_of_mut!(BUF) };
+        buf[..5].copy_from_slice(&[0x25, APP_WIDGET_LEN as u8, 0, 0, slot]);
+        if (self.lv_submit)(buf.as_ptr(), buf.len()) != 0 {
+            return None;
+        }
+        let b = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(BUF)) };
+        Some(AppWidget { slot, raw: b[4..].try_into().unwrap() })
+    }
+
+    /// From a watch face or a page: opens the app in `slot`, as a tap on its widget card does. This app is paused
+    /// or ended by it. `0`; `-1` when this app is neither; `-95` on the Watch 3 Pro; `-22` an older loader.
+    pub fn open_app(&self, slot: u8) -> i32 {
+        self.record(&[0x26, 1, 0, 0, slot])
+    }
+
     // the loader takes records from the app block only, and the stack is not in it
     fn record(&self, r: &[u8]) -> i32 {
         if self.abi_minor < 2 {
@@ -791,6 +816,40 @@ fn put(out: &mut [u8], s: &str) {
         n -= 1;
     }
     out[..n].copy_from_slice(&s.as_bytes()[..n]);
+}
+
+const APP_WIDGET_LEN: usize = 24 + 1 + 128;
+
+/// [`Api::app_widget`]'s answer.
+#[derive(Clone, Copy)]
+pub struct AppWidget {
+    pub slot: u8,
+    // the package name (24 bytes), the record's length, the record (docs/widget-push.md)
+    raw: [u8; APP_WIDGET_LEN],
+}
+
+impl AppWidget {
+    /// The package name, e.g. `ha-remote`: what to store for "this app" (the slot changes with a reinstall).
+    pub fn name(&self) -> &str {
+        text(&self.raw[..24])
+    }
+
+    /// (caption, value) of the card: title and value of a text card, the first column of a columns card, both empty
+    /// before the app's first record.
+    pub fn value(&self) -> (&str, &str) {
+        let rec = &self.raw[25..25 + usize::from(self.raw[24]).min(128)];
+        match rec {
+            [0xFF, 0, f @ ..] if f.len() == 64 => (text(&f[..24]), text(&f[24..])),
+            [0xFF, 1, _, f @ ..] if f.len() >= 21 => (text(&f[..10]), text(&f[11..21])),
+            [first, ..] if *first != 0xFF && rec.len() == 64 => (text(&rec[..24]), text(&rec[24..])),
+            _ => ("", ""),
+        }
+    }
+}
+
+// up to the first NUL; "" for what is not UTF-8
+fn text(b: &[u8]) -> &str {
+    core::str::from_utf8(&b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]).unwrap_or("")
 }
 
 /// FILE batches (lv_submit op 0x16): one static buffer in the app block; a read comes back in it.

@@ -730,6 +730,26 @@ pub fn alarm(buf: &[u8]) -> Option<u32> {
     }
 }
 
+/// APP_WIDGET record (op 0x25, handle 0, payload = APP_WIDGET_LEN bytes, the first one the slot), alone in a batch: the
+/// loader overwrites the payload with that app's package name (24 bytes), its widget record's length and the record
+/// (docs/abi-1.4.md, "Other apps on a face"). On an older loader op 0x25 is `Malformed` (-22), as 0x26.
+pub fn app_widget(buf: &[u8]) -> Option<u8> {
+    match buf {
+        [0x25, n, 0, 0, slot, rest @ ..] if usize::from(*n) == APP_WIDGET_LEN && rest.len() + 1 == APP_WIDGET_LEN => Some(*slot),
+        _ => None,
+    }
+}
+
+pub const APP_WIDGET_LEN: usize = 24 + 1 + crate::widget::REC_MAX;
+
+/// APP_OPEN record (op 0x26, handle 0, payload = the slot), alone in a batch: the face or page app opens that app.
+pub fn app_open(buf: &[u8]) -> Option<u8> {
+    match *buf {
+        [0x26, 1, 0, 0, slot] => Some(slot),
+        _ => None,
+    }
+}
+
 /// The stock's message record from a NOTIFY record (op 0x24, handle 0, payload = title length, title, text; UTF-8),
 /// alone in a batch: app type, 0, time (u32 BE), title length, title, text. Its length, None = not a NOTIFY record.
 pub fn notify(buf: &[u8], time: u32, out: &mut [u8; NOTE_MAX]) -> Option<usize> {
@@ -976,6 +996,14 @@ mod file_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn app_records() {
+        let mut b = [0u8; 4 + super::APP_WIDGET_LEN];
+        (b[0], b[1], b[4]) = (0x25, super::APP_WIDGET_LEN as u8, 7);
+        assert_eq!((super::app_widget(&b), super::app_widget(&b[..20])), (Some(7), None));
+        assert_eq!((super::app_open(&[0x26, 1, 0, 0, 3]), super::app_open(&[0x26, 1, 0, 0])), (Some(3), None));
+    }
+
     use super::*;
     use crate::stock::STYLE_PROPS;
 
