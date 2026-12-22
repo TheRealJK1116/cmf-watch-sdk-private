@@ -721,6 +721,39 @@ pub fn steps(buf: &[u8]) -> bool {
     buf.len() == 12 && buf[..4] == [0x22, 8, 0, 0]
 }
 
+/// ALARM record (op 0x23, handle 0, payload = delay in ms, u32 LE, 0 = none), alone in a batch (docs/abi-1.4.md,
+/// "Alarms"). On an older loader op 0x23 is `Malformed` (-22), as 0x24.
+pub fn alarm(buf: &[u8]) -> Option<u32> {
+    match *buf {
+        [0x23, 4, 0, 0, a, b, c, d] => Some(u32::from_le_bytes([a, b, c, d])),
+        _ => None,
+    }
+}
+
+/// The stock's message record from a NOTIFY record (op 0x24, handle 0, payload = title length, title, text; UTF-8),
+/// alone in a batch: app type, 0, time (u32 BE), title length, title, text. Its length, None = not a NOTIFY record.
+pub fn notify(buf: &[u8], time: u32, out: &mut [u8; NOTE_MAX]) -> Option<usize> {
+    let [0x24, len, 0, 0, title, body @ ..] = buf else { return None };
+    let title = usize::from(*title);
+    let ok = usize::from(*len) == body.len() + 1 && (1..=NOTE_TITLE).contains(&title) && title <= body.len()
+        && body.len() - title <= NOTE_TEXT && core::str::from_utf8(&body[..title]).is_ok()
+        && core::str::from_utf8(&body[title..]).is_ok();
+    if !ok {
+        return None;
+    }
+    out[..2].copy_from_slice(&[NOTE_OTHER, 0]);
+    out[2..6].copy_from_slice(&time.to_be_bytes());
+    out[6] = title as u8;
+    out[7..7 + body.len()].copy_from_slice(body);
+    Some(7 + body.len())
+}
+
+/// the ANCS parser's type for an app the stock has no icon for
+pub const NOTE_OTHER: u8 = 0xFF;
+pub const NOTE_TITLE: usize = 59;
+pub const NOTE_TEXT: usize = 180;
+pub const NOTE_MAX: usize = 7 + NOTE_TITLE + NOTE_TEXT;
+
 /// LV_DIR_LEFT / LV_DIR_RIGHT.
 pub const DIR_LEFT: u8 = 1;
 pub const DIR_RIGHT: u8 = 2;
@@ -1396,6 +1429,19 @@ mod tests {
         let buf = [0x22, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         assert!(steps(&buf) && !steps(&buf[..11]));
         assert_eq!(validate(&buf, &Table::new(), 0), Err(Error::Malformed), "what an older loader answers");
+    }
+
+    #[test]
+    fn alarm_and_notify_records() {
+        assert_eq!(alarm(&[0x23, 4, 0, 0, 0x10, 0x27, 0, 0]), Some(10_000));
+        assert_eq!(alarm(&[0x23, 4, 0, 0, 1]), None);
+        let mut out = [0; NOTE_MAX];
+        assert_eq!(notify(b"\x24\x06\0\0\x02Hiyou", 0x01020304, &mut out), Some(12));
+        assert_eq!(out[..12], *b"\xFF\0\x01\x02\x03\x04\x02Hiyou");
+        for bad in [&b"\x24\x05\0\0\x02Hiyou"[..], b"\x24\x03\0\0\x03Hi", b"\x24\x03\0\0\x00Hi", b"\x24\x03\0\0\x02H\xFF", b"\x24\0\0\0"] {
+            assert_eq!(notify(bad, 0, &mut out), None);
+        }
+        assert_eq!(validate(&[0x23, 4, 0, 0, 1, 0, 0, 0], &Table::new(), 0), Err(Error::Malformed), "an older loader");
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! The WP2 stub's hooks and modules. A firmware (`firmwares/<name>/wp2-stub`) is a thin binary that puts a
 //! `StubHeader` in `.header`: `HEADER` as is, or with some hooks replaced by its own.
 
+pub mod alarm;
 pub mod applist;
 pub mod ble;
 pub mod card;
@@ -19,7 +20,7 @@ pub mod wfsrc;
 use core::ffi::c_void;
 use wp2_core::layout::{stub_ram, StubRam};
 
-/// this model's app slots (16; the Watch 3 Pro has 24 from stub 26, `Model::app_slots`)
+/// this model's app slots (24 from stub 29, `Model::app_slots`)
 pub const SLOTS: u8 = wp2_core::model::WP2.app_slots as u8;
 
 #[repr(C)]
@@ -80,6 +81,21 @@ pub struct StubHeader {
     /// version 13: the clock view's (16) presenter in place of the stock one (view.rs wp2_face_presenter: an app as the
     /// face, or the stock face); None keeps the stock face
     pub face_presenter: Option<extern "C" fn(u32, *mut c_void, u32, *mut c_void) -> i32>,
+    /// version 14: the address of the firmware's own emoji (wp2_core::emoji::Rom), 0 for none; wp2apps writes it
+    /// when it appends the ROM to app.bin
+    pub emoji_rom: u32,
+    /// version 15: BLE disconnect alert hooks (ble.rs); None keeps the stock calls
+    pub ble_disconn_1: Option<unsafe extern "C" fn()>,
+    pub ble_disconn_2: Option<unsafe extern "C" fn()>,
+    pub ble_disconn_3: Option<unsafe extern "C" fn()>,
+}
+
+/// Where link.ld puts `.header`.
+const HEADER_AT: usize = 0x1025_A080;
+
+/// `emoji_rom` of the header in flash: wp2apps sets it after the build, so it is read, never taken from HEADER.
+pub fn header_rom() -> *const u32 {
+    (HEADER_AT + core::mem::offset_of!(StubHeader, emoji_rom)) as *const u32
 }
 
 unsafe impl Sync for StubHeader {}
@@ -87,7 +103,7 @@ unsafe impl Sync for StubHeader {}
 /// The stock set of hooks; `wp2apps firmware` reads the header back (src/wp2apps/firmware.py, add_stub).
 pub const HEADER: StubHeader = StubHeader {
     magic: *b"WP2S",
-    version: 13,
+    version: 15,
     boot: wp2_boot,
     ble: ble::wp2_ble_default,
     view_proc: view::wp2_view_proc,
@@ -118,6 +134,10 @@ pub const HEADER: StubHeader = StubHeader {
     key: Some(key::wp2_key),
     settings_layout: Some(settings::wp2_settings_layout),
     face_presenter: Some(view::wp2_face_presenter),
+    emoji_rom: 0,
+    ble_disconn_1: Some(ble::wp2_ble_disconnect_1),
+    ble_disconn_2: Some(ble::wp2_ble_disconnect_2),
+    ble_disconn_3: Some(ble::wp2_ble_disconnect_3),
 };
 
 // Replaces `bl 0x10146AA4` (ResFbHeap init, 4 of its 8 arguments on the stack) at 0x101884FA.
@@ -144,6 +164,7 @@ extern "C" fn wp2_boot_c() {
     ram.kick_magic = wp2_core::layout::KICK_MAGIC;
     ram.stub_version = wp2_core::layout::STUB_VERSION;
     ram.version_magic = wp2_core::layout::VERSION_MAGIC;
+    ram.alarm = alarm::wp2_alarm as usize as u32;
 }
 
 #[panic_handler]

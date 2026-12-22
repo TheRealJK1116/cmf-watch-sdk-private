@@ -1,14 +1,14 @@
 use crate::chan::Ring;
 
 pub const VIEW_ID: u16 = 0xF0;
-// App slots (`StubRam::slots`): a stub before 8 takes 0..7, stubs 8..25 take 0..15 (files 0..F), and from stub 26 a
-// model has its own count (`Model::app_slots`): 16 on the Watch Pro 2, 24 on the Watch 3 Pro (files G..K, N..P for
-// 16..23, `slot_name`). SLOTS_MAX bounds every model: array sizes and the shared package and protocol checks; each
+// App slots (`StubRam::slots`): a stub before 8 takes 0..7, stubs 8..25 take 0..15 (files 0..F), and from its
+// model's `slots_stub` a model has its own count (`Model::app_slots`): 24 on the Watch 3 Pro from stub 26 and on the
+// Watch Pro 2 from stub 29 (files G..K, N..P for 16..23, `slot_name`). SLOTS_MAX bounds every model: array sizes and the shared package and protocol checks; each
 // stub refuses a slot past its own count (`proto::parse`).
 pub const SLOTS_OLD: u8 = 8;
 pub const SLOTS_STUB8: u8 = 16;
 pub const SLOTS_MAX: u8 = 24;
-// the first stub whose slot count is its model's (`StubRam::slots`)
+// the first stub whose slot count is a model's (`StubRam::slots`, `Model::slots_stub`: 26 Watch 3 Pro, 29 Watch Pro 2)
 pub const STUB_MODEL_SLOTS: u32 = 26;
 pub const LOADER_SLOT: u8 = 0xFF;
 // StubRam.launch | this: started from a row of the stock app list, the loader pops back there when the app ends
@@ -49,7 +49,7 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 18 = the previous screen under the back swipe, the page cut to its circle (underlay.rs)
 // 19 = Cinder: a new screen opened by a tap slides in from the right over the old one (open.rs); stub header
 //      version 9
-// 20 is left to another change (BLE disconnect vibration)
+// 20 was never released
 // 21 = Watch 3 Pro: a row per installed app first in the stock app list (firmwares/fmc/wp3-stub applist.rs); the
 //      Watch Pro 2 stub is unchanged
 // 22..24 are left to open changes (Watch 3 Pro widgets and pages; the code widget)
@@ -60,9 +60,20 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 27 = an app as the watch face: the clock view's presenter is the stub's (view.rs wp2_face_presenter), which runs
 //      the loader with the app in /NAND:/wp2apps/face (FACE_PATH) or the stock face; its always-on display
 //      (view.rs wp2_aod); stub header version 13
-pub const STUB_VERSION: u32 = 27;
-// this build's stub takes the model's slot count
-const _: () = assert!(STUB_VERSION >= STUB_MODEL_SLOTS);
+// 28 = alarms for apps (fw/wp2-stub/src/alarm.rs, StubRam.alarm); the Watch 3 Pro stub is unchanged
+// 29 = 24 app slots on the Watch Pro 2 too: pages on views 0xF8..0x10F, PUSH for 16..23 (StubRam::push_at_hi)
+// 30 = built-in emoji: with no pack installed the reader gets the firmware's own font from flash (emoji_rom,
+//      docs/emoji.md "Built in"); stub header version 14
+// 31 = BLE disconnect alert: a buzz and a notification when the phone goes, for the owner who turned it on in the
+//      disconn-alert app (its file /NAND:/wp2apps/<slot>_d_on, ble.rs), not under do-not-disturb; stub header version 15
+// 32 = Watch 3 Pro widget cards and app pages: the app widget (wgt_reg 0x18 in a relocated table), page views
+//      0x151 + slot, PUSH for all 24 slots, long press in the stock app list opens the loader's sheet; the Watch Pro 2
+//      stub is unchanged
+pub const STUB_VERSION: u32 = 32;
+// this build's stub takes every model's slot count
+const _: () = assert!(STUB_VERSION >= crate::model::WP2.slots_stub && STUB_VERSION >= crate::model::WP3.slots_stub);
+/// the Watch 3 Pro's first stub with widget cards and app pages (the loader's sheet offers them from this one on)
+pub const STUB_WP3_CARDS: u32 = 32;
 // INFO for this slot answers the stub's version instead of a package header; an older stub answers BadRequest
 pub const STUB_SLOT: u8 = 0xFE;
 // stub 15: BEGIN/DELETE for this slot install or remove the emoji pack, /NAND:/wp2apps/M.pkg (docs/emoji.md)
@@ -218,8 +229,8 @@ pub struct StubRam {
     // bytes unset, so the loader trusts stub_version only behind the magic (as kick_magic)
     pub version_magic: u32,
     pub stub_version: u32,
-    // stub 8, PUSH: millis() | 1 of the last write per slot, [widget, blob]; 0 = none since boot. PUSH is the Watch
-    // Pro 2's only (16 slots); the Watch 3 Pro stub answers NoApp, so its extra slots need no entries here
+    // stub 8, PUSH: millis() | 1 of the last write per slot, [widget, blob]; 0 = none since boot. Slots 16..23 are in
+    // push_at_hi, at the end, so no field moves
     pub push_at: [[u32; 2]; SLOTS_STUB8 as usize],
     // stub 13: late-resumes since boot (the screen woke up, with AOD or without), counted on the UI thread by the
     // stub's hook on `bl 0x100C286C` (wfproc.rs wp2_wake); a type 5 face widget plays its first clip again on a change
@@ -257,6 +268,21 @@ pub struct StubRam {
     // stub 27: the app that is the watch face while the clock view (16) lives, from FACE_PATH at its PRELOAD; NO_FACE
     // = the stock face. The loader takes the slot from here when it runs in view 16 (cards.rs face_slot)
     pub face_app: u8,
+    // stub 28 (fw/wp2-stub/src/alarm.rs): its `extern "C" fn(slot, delay_ms)`, 0 on the Watch 3 Pro; alarm::due times
+    // per slot; when the screen's hold ends
+    pub alarm: u32,
+    pub alarms: [u32; SLOTS_MAX as usize],
+    pub alarm_light: u32,
+    // a bit per slot: due and not handed to its app yet; the user was told while another app ran (the loader)
+    pub alarm_due: core::sync::atomic::AtomicU32,
+    pub alarm_told: core::sync::atomic::AtomicU32,
+    // stub 29: push_at for slots 16..23
+    pub push_at_hi: [[u32; 2]; (SLOTS_MAX - SLOTS_STUB8) as usize],
+    // stub 31: tick (ms | 1) of the last BLE disconnect alert, for 4-second debounce across the 3 hooks (ble.rs)
+    pub disconn_tick: u32,
+    // stub 32: bumped after every write of a `.wgt` record (the stub's PUSH, the loader's save_widget). The Watch 3
+    // Pro keeps a card view alive across swipes to the face and back, so its card redraws on a change (update, 1 s)
+    pub widget_generation: u32,
 }
 
 pub const NO_FACE: u8 = 0xFF;
@@ -264,6 +290,12 @@ pub const NO_FACE: u8 = 0xFF;
 pub const VERSION_MAGIC: u32 = 0x5653_5057; // "WPSV"
 
 impl StubRam {
+    // PUSH's [widget, blob] times of `slot` (0..SLOTS_MAX)
+    pub fn push_at(&mut self, slot: u8) -> &mut [u32; 2] {
+        let s = usize::from(slot);
+        if s < SLOTS_STUB8 as usize { &mut self.push_at[s] } else { &mut self.push_at_hi[s - SLOTS_STUB8 as usize] }
+    }
+
     // the stub's release as the loader sees it; 0 for any stub before the field (7 and older, all with 8 slots)
     pub fn version(&self) -> u32 {
         if self.version_magic == VERSION_MAGIC { self.stub_version } else { 0 }
@@ -272,7 +304,7 @@ impl StubRam {
     // app slots the running stub installs and loads on `model`
     pub fn slots(&self, model: &crate::model::Model) -> u8 {
         match self.version() {
-            v if v >= STUB_MODEL_SLOTS => model.app_slots as u8,
+            v if v >= model.slots_stub => model.app_slots as u8,
             v if v >= 8 => SLOTS_STUB8,
             _ => SLOTS_OLD,
         }
@@ -323,6 +355,8 @@ mod tests {
         assert_eq!(offset_of!(StubRam, open_ready), 0xC15);
         assert_eq!(offset_of!(StubRam, opens), 0xC20);
         assert_eq!(offset_of!(StubRam, open_ms), 0xC24);
+        // stub 28, read by tests/test_alarm_e2e.py
+        assert_eq!(offset_of!(StubRam, alarms), 0xC4C);
         assert!(size_of::<StubRam>() <= 0xE00);
     }
 
@@ -342,6 +376,8 @@ mod tests {
         }
         ram.stub_version = STUB_MODEL_SLOTS;
         assert_eq!((ram.slots(&WP2), ram.slots(&WP3)), (16, 24));
+        ram.stub_version = 29;
+        assert_eq!((ram.slots(&WP2), ram.slots(&WP3)), (24, 24));
         assert!(WP2.app_slots <= SLOTS_MAX as u32 && WP3.app_slots <= SLOTS_MAX as u32);
     }
 
