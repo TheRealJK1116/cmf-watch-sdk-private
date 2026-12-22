@@ -97,6 +97,37 @@ pub fn page_or_face(view_id: u32, face_app: u8) -> Option<u8> {
     page_slot(&WP2, view_id).or((view_id == FACE_VIEW as u32 && face_app != crate::layout::NO_FACE).then_some(face_app))
 }
 
+pub const PRELOAD: u32 = 2;
+pub const FOCUS: u32 = 7;
+
+/// What the stub does with a message of one of its views: there is one loader, the views share it.
+#[derive(Debug, PartialEq)]
+pub enum Turn {
+    /// to the loader (a PRELOAD loads it first)
+    Pass,
+    /// load the loader for this view, then pass the message on
+    Load,
+    /// a page behind the face app: laid out empty, the loader comes with the focus
+    Park,
+    /// another view has the loader
+    Ignore,
+}
+
+/// `owner`: the view the loader runs in, None = not loaded. The stock preloads a page right after the face got the
+/// focus, so of the face app and the pages the one in focus has the loader. The menu (0xF0) keeps it: a view under it
+/// can get a FOCUS while the menu opens.
+pub fn turn(msg: u32, view_id: u32, owner: Option<u32>, face_app: u8) -> Turn {
+    let beside = |v: u32| page_or_face(v, face_app).is_some();
+    let other = owner != Some(view_id);
+    match msg {
+        PRELOAD if owner == Some(FACE_VIEW as u32) && page_slot(&WP2, view_id).is_some() => Turn::Park,
+        PRELOAD => Turn::Pass,
+        FOCUS if other && beside(view_id) && owner.is_none_or(beside) => Turn::Load,
+        _ if other && owner.is_some() => Turn::Ignore,
+        _ => Turn::Pass,
+    }
+}
+
 fn len(f: &Fmt, c: &[u8]) -> usize {
     (0..ENTRIES)
         .take_while(|&i| match c[i * f.entry] {
@@ -420,6 +451,32 @@ mod tests {
         assert_eq!(page_or_face(0x10, NO_FACE), None);
         assert_eq!(page_or_face(0xF9, 3), Some(1));
         assert_eq!(page_or_face(0xF0, 3), None);
+    }
+
+    #[test]
+    fn the_view_in_focus_has_the_loader() {
+        use crate::layout::NO_FACE;
+        const FACE: u32 = 0x10;
+        const PAGE: u32 = 0xF9;
+        const MENU: u32 = 0xF0;
+        const DEFOCUS: u32 = 8;
+        // the face app, then the page behind it
+        assert_eq!(turn(PRELOAD, FACE, None, 0), Turn::Pass);
+        assert_eq!(turn(FOCUS, FACE, Some(FACE), 0), Turn::Pass);
+        assert_eq!(turn(PRELOAD, PAGE, Some(FACE), 0), Turn::Park);
+        // a swipe to the page and back; the view that lost the loader is not heard
+        assert_eq!(turn(FOCUS, PAGE, Some(FACE), 0), Turn::Load);
+        assert_eq!(turn(DEFOCUS, FACE, Some(PAGE), 0), Turn::Ignore);
+        assert_eq!(turn(FOCUS, FACE, Some(PAGE), 0), Turn::Load);
+        // the page did not load (its app is bad): the face still comes back
+        assert_eq!(turn(FOCUS, FACE, None, 0), Turn::Load);
+        // the stock face: the page loads at once; two pages take turns
+        assert_eq!(turn(PRELOAD, PAGE, None, NO_FACE), Turn::Pass);
+        assert_eq!(turn(FOCUS, PAGE, Some(0xFA), NO_FACE), Turn::Load);
+        // the menu takes the loader and keeps it
+        assert_eq!(turn(PRELOAD, MENU, Some(FACE), 0), Turn::Pass);
+        assert_eq!(turn(FOCUS, FACE, Some(MENU), 0), Turn::Ignore);
+        assert_eq!(turn(FOCUS, MENU, None, 0), Turn::Pass);
     }
 
     // a Watch 3 Pro list as the 0x906D set stores it: card k at 36 k, widget j's id at +7 + 8 j, param at +10 + 8 j

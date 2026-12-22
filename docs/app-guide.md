@@ -604,6 +604,9 @@ An app can also be the watch face itself (stub 27, Cinder and FMC).
 - It runs as a page does, in the clock view (16): `api.on_page()` is `true`, the crown press and the button stay with
   the watch, swiping to the cards gives `PAUSE`, back `RESUME`. Every stock way home (the crown press, return to face,
   waking up) lands on it.
+- With an app page next to it (another app's, or its own) only the one on screen runs (stub 35): a swipe between them
+  stops one and starts the other from scratch, so keep state in the app's data. Until it has the focus, a page shows
+  black. Before stub 35 the page took the loader and the face stayed black.
 - Deleting the app gives the stock face back; so does a missing package or a loader that does not load.
 - A face that ends with an error starts again; the third time in a row within 65 s gives the stock face back. So does a
   face that takes the watch down: once in its first 3 s, or three boots in a row before its 65th second. A page is not

@@ -454,6 +454,9 @@ can't be read back. So the stub answers its own release:
   `0x151 + slot`. PUSH answers on that model as on the Watch Pro 2 (it answered NoApp, 7, for every slot before), for
   slots `0..23`; `StubRam` grows by `widget_generation`. The loader's long-press sheet offers "Add
   widget" / "Add page" on a Watch 3 Pro only with stub 32 or later (`layout::STUB_WP3_CARDS`).
+- Stub 35 (no ABI bump, no header change): a face app and an app page side by side. The page's `PRELOAD` no longer
+  takes the loader from the face app (the face stayed black); of the two, the view that gets the focus loads it
+  (`wp2_core::cards::turn`). The Watch 3 Pro stub is unchanged. Order: the OTA only.
 
 ## 16 app slots (stub 8, loader of 2026-11-19, no ABI bump)
 
