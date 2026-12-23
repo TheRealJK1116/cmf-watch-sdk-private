@@ -71,3 +71,6 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 .preset-compact #unit { font-size: calc(11px * var(--scale)); }
 .preset-compact #status { font-size: calc(10px * var(--scale)); }
 .preset-compact [data-state="live"] #status { display: none; }
+
+/* made-up readings are labelled in every preset */
+body #card.demo #status { display: block !important; visibility: visible !important; }

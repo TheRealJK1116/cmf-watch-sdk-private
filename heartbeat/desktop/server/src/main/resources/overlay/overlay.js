@@ -32,6 +32,7 @@
     const now = performance.now();
     const v = HeartbeatState.view(message, open, now - receivedAt);
     card.dataset.state = v.state;
+    card.classList.toggle('demo', !!message && message.source === 'demo');
     el('bpm').textContent = v.bpm === null ? '--' : String(v.bpm);
     el('status').textContent = v.status;
     // one beat of the animation per heartbeat

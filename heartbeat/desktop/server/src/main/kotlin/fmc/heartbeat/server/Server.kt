@@ -62,6 +62,9 @@ class Server(
             pool.shutdown()
         }
         Log.info("server on http://$bind:$port")
+        if (!InetAddress.getByName(bind).isLoopbackAddress) {
+            Log.warn("listening beyond this computer: anyone who can reach this port can read the heart rate")
+        }
     }
 
     fun stop() {

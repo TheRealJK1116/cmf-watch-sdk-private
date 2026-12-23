@@ -26,7 +26,8 @@ data class Timing(
     val pingMs: Long = 1_000,
     val leaseEveryMs: Long = 5_000,
     val leaseSeconds: Int = 20,
-    val noReportMs: Long = 6_000,
+    /** Longer than two lease periods: an app with nothing to measure reports only when a lease arrives. */
+    val noReportMs: Long = 12_000,
     val scanMs: Long = 8_000,
     val connectMs: Long = 30_000,
     val replyMs: Long = 6_000,

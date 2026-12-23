@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -71,7 +70,7 @@ private val GREY = Color(0xFF8A8F98)
 
 enum class Section(val title: String, val mark: String) {
     DASHBOARD("Dashboard", "♥"),
-    DEVICE("Bluetooth", "ᛒ"),
+    DEVICE("Bluetooth", "⇄"),
     HISTORY("History", "〰"),
     OBS("OBS", "◉"),
     SETTINGS("Settings", "⚙"),
@@ -81,7 +80,7 @@ enum class Section(val title: String, val mark: String) {
 @Composable
 fun App(companion: Companion, initial: Section = Section.DASHBOARD) {
     var section by remember { mutableStateOf(initial) }
-    MaterialTheme(colorScheme = darkColorScheme(primary = RED, secondary = RED, secondaryContainer = Color(0xFF4A1C26))) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = RED, onPrimary = Color.White, secondary = RED, secondaryContainer = Color(0xFF4A1C26))) {
         Surface(Modifier.fillMaxSize()) {
             Row {
                 NavigationRail(Modifier.fillMaxHeight()) {
@@ -171,7 +170,7 @@ private fun Dashboard(companion: Companion) {
             Fact("Last reading", s.sampleTime?.let { "${time(it)} (${(now - it).coerceAtLeast(0) / 1000} s ago)" } ?: "none yet")
             Fact(
                 "Connection",
-                if (s.connected) "reply in ${s.rttMs ?: "?"} ms, ${s.lost} lost" else s.error ?: "not connected",
+                if (s.demo) "demo" else if (s.connected) "reply in ${s.rttMs ?: "?"} ms, ${s.lost} lost" else s.error ?: "not connected",
             )
             Fact("Watch battery", s.battery?.let { "$it %" } ?: "unknown")
             Fact(

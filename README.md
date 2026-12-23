@@ -19,6 +19,11 @@ Status: proven in the emulator. On a real watch: the stub firmware (OTA), the 1.
 - herdr agents on the watch (example app + Mac daemon): [docs/herdr-agents.md](docs/herdr-agents.md)
 - Plan, part 1: [docs/plans/2026-11-10-wp2-app-loader-foundations.md](docs/plans/2026-11-10-wp2-app-loader-foundations.md)
 
+## FMC Heartbeat
+
+[`heartbeat/`](heartbeat/README.md) streams the watch's live heart rate to a Linux PC and OBS over Bluetooth, with
+the watch app in `sdk/examples/fmc-heartbeat`.
+
 ## Relation to cmf-watch-utils
 
 The emulator, the firmware tooling and the reference firmware come from
