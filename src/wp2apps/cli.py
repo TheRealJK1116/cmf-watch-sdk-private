@@ -228,6 +228,8 @@ def cmd_face(args):
     def progress(sent, total):
         print(f"\r{sent * 100 // total}%", end="", file=sys.stderr, flush=True)
 
+    log = (lambda line: print(line, file=sys.stderr, flush=True)) if args.trace else None
+
     if args.list:
         print(dial.describe(asyncio.run(with_watch(args, dial.faces))))
         return
@@ -236,13 +238,13 @@ def cmd_face(args):
     data = args.file.read_bytes()
     name = dial.face_name(data)
     if args.remove:
-        result = asyncio.run(with_watch(args, lambda s: dial.transfer(s, data, 0, args.remove, progress=progress)))
+        result = asyncio.run(with_watch(args, lambda s: dial.transfer(s, data, 0, args.remove, progress=progress, log=log)))
         print(file=sys.stderr)
         if result != dial.OK:
             raise ValueError(f"the watch answered {result:#x}")
         print(json.dumps({"removed": args.remove}))
         return
-    new = asyncio.run(with_watch(args, lambda s: dial.install(s, data, args.replace, progress)))
+    new = asyncio.run(with_watch(args, lambda s: dial.install(s, data, args.replace, progress, log)))
     print(file=sys.stderr)
     print(json.dumps({"face": name, "id": new}))
 
@@ -535,6 +537,7 @@ def parser():
             sub.add_argument("--slot", type=slot_arg)
         if name == "face":
             sub.add_argument("file", type=Path, nargs="?")
+            sub.add_argument("--trace", action="store_true", help="print what is sent and what the watch answers")
             sub.add_argument("--list", action="store_true", help="show the faces on the watch")
             sub.add_argument("--replace", type=int, default=0, metavar="ID", help="delete this face to make room")
             sub.add_argument("--remove", type=int, metavar="ID", help="remove the face with this id instead")

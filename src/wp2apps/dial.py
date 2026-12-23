@@ -70,17 +70,17 @@ def describe(listed: tuple[int, list[int]]) -> str:
         f"  {n + 1}. id {i} ({kind(i)}){' - showing now' if n == active else ''}" for n, i in enumerate(ids)])
 
 
-async def install(s, data: bytes, replace: int = 0, progress=None) -> int:
+async def install(s, data: bytes, replace: int = 0, progress=None, log=None) -> int:
     """Adds the face and returns its id. `replace`: a listed face to delete first (deleting and then adding is what
     works on hardware, cmf-watch-utils; overwriting in one go did not always)."""
     new = face_id(data)
     if replace:
         if replace not in (await faces(s))[1]:
             raise ValueError(f"the watch has no face with id {replace} (see --list)")
-        result = await transfer(s, data, 0, replace, progress=progress)
+        result = await transfer(s, data, 0, replace, progress=progress, log=log)
         if result != OK:
             raise ValueError(f"the watch did not remove face {replace} (answer {result:#x})")
-    result = await transfer(s, data, new, progress=progress)
+    result = await transfer(s, data, new, progress=progress, log=log)
     if result == OK:
         return new
     if result != NOT_ACTIVATED:
@@ -92,22 +92,27 @@ async def install(s, data: bytes, replace: int = 0, progress=None) -> int:
                         "say why: restart the watch and try again."))
 
 
-async def transfer(s, data: bytes, new_id: int, old_id: int = 0, timeout: float = 30.0, progress=None) -> int:
-    """The result byte. `new_id` 0 with `old_id` removes that face (`data` is then only filler)."""
+async def transfer(s, data: bytes, new_id: int, old_id: int = 0, timeout: float = 30.0, progress=None, log=None) -> int:
+    """The result byte. `new_id` 0 with `old_id` removes that face (`data` is then only filler). `log` gets a line
+    for everything sent and answered."""
+    log = log or (lambda line: None)
     send = getattr(s.gatt, "stream", None) or (lambda uuid, part: s.gatt.write(uuid, part, response=False))
 
     async def command(c2: int, payload: bytes) -> None:
+        log(f"sent {c2:#06x} {payload.hex()}")
         await send(DATA_W, frame(SYSTEM, c2, payload, s.key))
 
     async def reply(*wanted: int) -> tuple[int, bytes]:
         async with asyncio.timeout(timeout):
             while True:
                 _, c2, body = await s.frames.get()
+                try:
+                    body = decrypt(s.key, body)
+                except ValueError:
+                    pass
+                log(f"got  {c2:#06x} {body.hex()}")
                 if c2 in wanted:
-                    try:
-                        return c2, decrypt(s.key, body)
-                    except ValueError:
-                        return c2, body
+                    return c2, body
 
     while not s.frames.empty():
         s.frames.get_nowait()
