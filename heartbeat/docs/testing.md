@@ -1,6 +1,7 @@
 # First run on real hardware
 
-Nothing here has run on a real watch yet. Work through these in order and stop at the first failure.
+Steps 1 to 8 have passed on a real watch (stub 32) and a Linux PC; 9 to 13 are not confirmed yet.
+Work through these in order and stop at the first failure.
 
 | # | Check | Expected |
 |---|---|---|

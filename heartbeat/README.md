@@ -3,9 +3,9 @@
 Live heart rate from a CMF Watch Pro 2 to a Linux PC and OBS Studio, directly over Bluetooth LE.
 No phone and no Nothing X at runtime. **Not a medical device.**
 
-> **Status: not yet tried on a real watch.** The watch app builds and its logic is unit-tested.
-> The desktop app passes its tests, including an end-to-end run against a *fake* BlueZ and watch.
-> Follow [docs/testing.md](docs/testing.md) for the first run on hardware.
+> **Status: early.** On a real CMF Watch Pro 2 and a Linux PC, live readings work and keep coming
+> with the screen held on for 5 minutes. OBS, reconnecting, off-wrist, notifications and battery drain
+> are not yet confirmed on hardware; see [docs/testing.md](docs/testing.md).
 
 | Part | Where |
 |---|---|
