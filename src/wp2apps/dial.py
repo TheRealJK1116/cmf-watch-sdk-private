@@ -88,8 +88,8 @@ async def install(s, data: bytes, replace: int = 0, progress=None) -> int:
     listed = await faces(s)
     raise ValueError(f"the watch took the file but did not add the face.\n{describe(listed)}\n"
                      + ("Six is the most it takes, built-in ones included: run again with --replace <id> of one you "
-                        "can spare." if len(listed[1]) >= 6 else "The list is not full, so it did not accept the "
-                        "file itself."))
+                        "can spare." if len(listed[1]) >= 6 else "The list is not full. The answer (0x0a) does not "
+                        "say why: restart the watch and try again."))
 
 
 async def transfer(s, data: bytes, new_id: int, old_id: int = 0, timeout: float = 30.0, progress=None) -> int:
