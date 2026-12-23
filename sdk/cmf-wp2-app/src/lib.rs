@@ -110,16 +110,6 @@ pub struct Steps {
     pub goal: u32,
 }
 
-/// Today's calories and the last heart rate. Personal data: do not log it or send it unasked.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Today {
-    pub kcal: u32,
-    /// The daily goal, the stock calorie ring's.
-    pub kcal_goal: u32,
-    /// The last reading the watch stored, 0 = none since boot. Its age is not known.
-    pub heart: u8,
-}
-
 /// The latest GPS fix as the watch parsed it (docs/abi-1.4.md, "GPS"). Personal data: show it, record it on the
 /// watch if the user asked for that, but never log it or send it unasked.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -509,23 +499,6 @@ impl Api {
     /// older loader.
     pub fn gyroscope(&self, on: bool) -> i32 {
         self.motion_sensor(if on { GYRO_ON } else { GYRO_OFF })
-    }
-
-    /// Today's calories, their goal and the watch's last heart rate reading, read when called; nothing is measured.
-    /// `None` on a loader without the TODAY record and on the Watch 3 Pro.
-    pub fn today(&self) -> Option<Today> {
-        if self.abi_minor < 2 {
-            return None;
-        }
-        static mut BUF: [u8; 16] = [0; 16];
-        let buf = unsafe { &mut *core::ptr::addr_of_mut!(BUF) };
-        buf[..4].copy_from_slice(&[0x27, 12, 0, 0]);
-        if (self.lv_submit)(buf.as_ptr(), buf.len()) != 0 {
-            return None;
-        }
-        let b = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(BUF)) };
-        let u = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-        Some(Today { kcal: u(4), kcal_goal: u(8), heart: u(12).min(255) as u8 })
     }
 
     /// Today's steps and the goal, read when called: the watch counts them anyway, so it costs nothing to ask once a

@@ -8,47 +8,25 @@ is decoration).
 
 Built and drawn in CI; **not yet tried on a watch**.
 
-## Two files
-
-The CI run "face" (Actions tab, artifact `face-dial`) has both:
-
-| File | What it is |
-|---|---|
-| `face-dial.wp2app` | the watch face |
-| `loader-today.wp2app` | the official loader `loader-2026-12-22-db4f5fc` plus one added call: today's calories, the goal and the last heart rate |
-
-The stock loader does not give apps calories or heart-rate history. Without `loader-today` the face still runs:
-steps and battery work, the arc stays empty and the heart shows `--`.
-
 ## Install
 
-The loader is the program that runs all your apps, so replacing it is a bigger change than installing an app.
-Keep a copy of the official one to go back to:
+No loader or firmware change: it runs on the official loader (release `loader-2026-12-22` or newer, for steps).
+The CI run "face" (Actions tab, artifact `face-dial`) has `face-dial.wp2app`; or build it with
+`scripts/build-app face-dial 1`.
 
 ```bash
-curl -LO https://github.com/fmctools/cmf-watch-sdk/releases/download/loader-2026-12-22-db4f5fc/loader.wp2app
-```
-
-Unzip the artifact next to it. Leave the Custom Apps menu on the watch, then:
-
-```bash
-uv run --locked wp2apps install loader-today.wp2app --address <ADDRESS>
 uv run --locked wp2apps install face-dial.wp2app --address <ADDRESS>
 ```
 
 On the watch, long press `face-dial` in the app list and choose **Watch face**. Choosing it again brings the
 stock face back.
 
-Go back to the official loader:
+## Where the numbers come from
 
-```bash
-uv run --locked wp2apps install loader.wp2app --address <ADDRESS>
-```
-
-A later official loader update replaces the added call in the same way.
-
-## Behaviour
-
+- Steps and battery: the SDK's calls.
+- Calories, the calorie goal and the last heart rate: the SDK has no call for them, so the face reads the stock
+  firmware's own values in RAM (addresses in `src/main.rs`, found in `docs/recon.md`). It only reads. The
+  addresses belong to this firmware; after a firmware change they would need checking.
 - Heart rate is the last reading the watch stored. The face never starts the sensor, so the number can be old.
-- Calories, heart rate, steps and battery are read once a minute and when the screen wakes.
+- Values refresh once a minute and when the screen wakes.
 - With always-on display on, screen off shows only the time and hands in grey.

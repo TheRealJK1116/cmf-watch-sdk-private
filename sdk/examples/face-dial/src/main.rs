@@ -1,7 +1,8 @@
 //! face-dial: a watch face with the time, hands, heart rate, battery, steps and the day's calories against their
 //! goal. It draws only while the screen is on: direct display reports `PAUSE` when the panel sleeps. The heart rate
-//! is the watch's last reading; the face never starts the sensor. Calories and heart rate need the loader change in
-//! this branch (heartbeat/docs/face.md). Values are personal data: shown, never logged or stored.
+//! is the watch's last reading; the face never starts the sensor. It runs on the official loader: calories, the goal
+//! and the heart rate are read from the stock's own RAM (heartbeat/docs/face.md). Values are personal data: shown,
+//! never logged or stored.
 #![cfg_attr(any(target_os = "none", wp2_sim), no_main, cfg_attr(target_os = "none", no_std))]
 
 #[cfg(test)]
@@ -25,13 +26,29 @@ mod device {
     cmf_wp2_app::app_features!(cmf_wp2_app::FACE);
     cmf_wp2_app::app_icon!();
 
+    // Stock RAM of the Watch Pro 2 firmware the loader runs on (docs/recon.md, "Today's totals", "Goals", "Reading").
+    // Read only; apps run privileged, and no MPU region covers it.
+    #[cfg(target_os = "none")]
+    const KCAL: *const u32 = (0x3800_ACDC + 0x1A4) as *const u32;
+    #[cfg(target_os = "none")]
+    const KCAL_GOAL: *const u32 = (0x3800_7904 + 8) as *const u32;
+    #[cfg(target_os = "none")]
+    const LAST_BPM: *const u8 = 0x3804_B310 as *const u8;
+
     /// The slower values, asked once a minute and on waking.
     fn stats(api: &Api, d: &mut Data) {
         d.battery = api.battery().map(|b| b.percent);
-        d.steps = api.steps().map(|s| s.today);
-        let today = api.today();
-        d.kcal = today.map(|t| (t.kcal, t.kcal_goal));
-        d.heart = today.map(|t| t.heart).filter(|&bpm| bpm > 0);
+        // `steps` answers on a Watch Pro 2 only (so the addresses above hold), and the stock getter behind it
+        // brings the day's totals up to date
+        let steps = api.steps().map(|s| s.today);
+        d.steps = steps;
+        // SAFETY: fixed, aligned addresses in the watch's RAM (the emulator-based simulator has none: not built there)
+        #[cfg(target_os = "none")]
+        {
+            let today = steps.map(|_| unsafe { (KCAL.read_volatile(), KCAL_GOAL.read_volatile()) });
+            d.kcal = today.filter(|&(_, goal)| goal > 0);
+            d.heart = steps.map(|_| unsafe { LAST_BPM.read_volatile() }).filter(|&bpm| bpm > 0);
+        }
     }
 
     fn main(api: &'static Api) -> i32 {
@@ -48,7 +65,8 @@ mod device {
                 d.second = (display.is_some() && !d.ambient).then_some(t.second);
             }
             if !paused {
-                if stale || minute != d.minute {
+                // not in the always-on frame: `steps` would wait there for the wake
+                if !d.ambient && (stale || minute != d.minute) {
                     stats(api, &mut d);
                     (stale, minute) = (false, d.minute);
                 }

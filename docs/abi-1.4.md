@@ -771,13 +771,6 @@ the counter with floats. So a call waits for the UI tick, and for the wake while
 always-on display). `0`; `-95` on the Watch 3 Pro (its block is not known yet); `-22` on an older loader. Steps are personal
 data: apps do not log them.
 
-## Today (face-dial loader, no ABI bump)
-
-SDK: `Api::today() -> Option<Today>` (`kcal`, `kcal_goal`, `heart`: the watch's last stored bpm, 0 = none; the sensor is
-not started). TODAY record `[0x27, 12, 0, 0, <12 bytes>]`, alone in a batch, in the app block: the loader overwrites
-the payload with the three u32 LE values. `-95` on the Watch 3 Pro; `-22` on a loader without it (`None` in the SDK).
-Personal data: apps do not log it. Not yet on hardware.
-
 ## Alarms (stub 28, loader of 2026-12-22, no ABI bump)
 
 SDK: `Api::alarm(delay_ms) -> i32`, `Api::notify(title, text) -> i32`, event `ALARM` (15). Example: `sdk/examples/timer`.
