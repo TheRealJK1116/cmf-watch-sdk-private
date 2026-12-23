@@ -62,8 +62,9 @@ runs off the screen.
 uv run --locked wp2apps face watchface/contour.bin --address <ADDRESS>
 ```
 
-The disc is white; change it in the face editor (long press the face, gear, **Colour**). The always-on screen shows the
-numerals only, in that colour on black.
+The screen is split: numerals in the colour on black to the left, the date in black on the colour to the right. The
+colour is white to start; change it in the face editor (long press the face, gear, **Colour**). The always-on screen
+shows the numerals only.
 
 Every layer is always on screen and only picks a picture by a digit, the month or the day, as Ember does. An earlier,
 larger size ran on a real watch; this one is not yet tried there. `contour.py` builds it (needs Pillow, lz4 and Roboto

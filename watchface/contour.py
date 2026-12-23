@@ -4,8 +4,11 @@ three-line numerals laid over them, and the date.
 Run: python watchface/contour.py <dir with roboto-latin-700-normal.woff>   (needs Pillow and lz4)
 Date font: Roboto Bold (SIL OFL 1.1), npm @fontsource/roboto. The numerals are drawn here.
 
-Nothing is hidden or shown: every layer is always on screen and only picks a picture by a digit, the month or the day.
-The disc takes the colour chosen in the watch's face editor (white to start); the numerals are black."""
+The screen is split: on the left the numerals are in the colour on black, on the right the date is black on the
+colour. The colour is the one chosen in the watch's face editor (white to start).
+
+Nothing is hidden or shown: every layer is always on screen and only picks a picture by a digit, the month or the
+day."""
 
 import math
 import sys
@@ -23,7 +26,7 @@ H = 220  # height of every numeral as drawn below, and the units of every number
 # The original runs its numerals off the glass. Here they are shrunk until the widest box, sharp corners and all, is
 # inside the round screen.
 K = 0.72
-LEFT, TOP = 80, 80  # of the block the four numerals make
+LEFT, TOP = 72, 80  # of the block the four numerals make
 
 
 def even(v):
@@ -41,7 +44,8 @@ MINUTES = ((MINUTE_TENS, 10, 224, 140), (MINUTE_ONES, 176, 224, 140))
 HOUR_PLACES = tuple(placed(*p) for p in HOURS)
 MINUTE_PLACES = tuple(placed(*p) for p in MINUTES)
 HALO = round(10 * K)  # the gap of background colour around the minutes, where they cross the hours
-DATE_X, MONTH_Y, DAY_Y = 354, 204, 248
+SPLIT = 312  # left of it the numerals are in the colour on black, right of it the date is black on the colour
+DATE_X, MONTH_Y, DAY_Y = 378, 204, 248
 MONTHS = "DEC JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV".split()  # the watch draws picture month % 12
 
 
@@ -244,11 +248,10 @@ def screens(fonts):
     date = [{**image(cells, DATE_X - width // 2, MONTH_Y - 14, MONTH), "color": None},
             row(DATE_X - 50, DAY_Y - days[0].height // 2, 100, days[0].height, [number(days, 2, 0, 0, DAY, auto=True)])]
 
-    # the order is the stacking: disc, hours, the gaps around the minutes, the minutes
-    main = [paint(image(disc, 0, 0)), *place(BLACK), *minutes(halos, HALO, None), *minutes(lines, 0, BLACK), *date]
-    # always on: no disc, the numerals in the colour
-    aod = [*place(None), *minutes(halos, HALO, BLACK), *minutes(lines, 0, None)]
-    return main, aod
+    # the order is the stacking: hours, the gaps around the minutes, the minutes
+    numerals = [*place(None), *minutes(halos, HALO, BLACK), *minutes(lines, 0, None)]
+    panel = paint(image(disc.crop((SPLIT, 0, S, S)), SPLIT, 0))
+    return [panel, *numerals, *date], numerals  # always on: the numerals alone
 
 
 def render(nodes, hour, minute, month, day, theme=WHITE):
