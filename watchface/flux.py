@@ -3,16 +3,18 @@ colour that climbs the screen with the seconds.
 
 Run: python watchface/flux.py   (needs Pillow and lz4)
 
-Numerals in the colour throughout; a faint wash of it above the edge, a stronger tint below. The colour is the one
-chosen in the watch's face editor; every picture is only a shape (4-bit alpha) that the watch paints.
+The numerals are black with a rim of the colour. Above the edge they sit on a faint wash, so the rim draws them; below
+it the colour is full and they stand out black. The colour is the one chosen in the watch's face editor; every picture
+is only a shape (4-bit alpha) that the watch paints.
 
 Two facts about the stock firmware shape the design:
 - A layer that is hidden when the face opens stays beneath every layer visible at that moment (FUN_100dd5ac moves
-  only the visible ones to the front, and only when it creates them). So the order of layers cannot be relied on, and
-  everything here is one colour, which looks the same in any order. Black numerals over the colour are not possible.
-- It redraws only what changed, so a second costs one new 8 px strip: no layer is replaced as the edge climbs."""
+  only the visible ones to the front, and only when it creates them). So a layer that comes and goes cannot be relied
+  on to cover anything. The black numerals are never hidden and are last, so they stay on top; everything that comes
+  and goes is the one colour, which looks the same in any order.
+- It redraws only what changed, so a second costs one new 8 px strip."""
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 from build import C, OUT, S, SS, build, canvas, image, shrink
 
@@ -20,8 +22,8 @@ SEC_TENS, SEC_ONES = 0x10, 0x11
 HOUR_TENS, HOUR_ONES, MINUTE_TENS, MINUTE_ONES = 0x05, 0x06, 0x0C, 0x0D
 GTE, LTE = 5, 6
 ACCENT_SLOT, ACCENT = 1, (255, 65, 8)  # the watch's colour 1, its own orange (fw/wp2-core/src/accent.rs)
-# strength of the colour, of 255 in steps of 17: above the edge, and what a strip adds to it below (together 42 %)
-WASH, FILL = 34, 85
+WASH = 34  # strength of the colour above the edge, of 255 in steps of 17; below it is full
+RIM = 7  # the colour left around each black numeral
 BAND = 8  # one second: 59 strips of 8 px reach the top
 
 # the numerals interlock: tall, short over short, tall; the right column is the wide one
@@ -100,10 +102,18 @@ def glyph(digit, w, h):
     return img.rotate(180) if digit == 9 else img
 
 
-def paint(node):
-    """The watch paints a shape with the chosen colour."""
+def paint(node, color=None):
+    """What the watch paints a shape with: the chosen colour, or (`color`) a fixed one."""
     m = node["meta"]
-    return {**node, "meta": m[:4] + bytes([ACCENT_SLOT, 0, 0, 4, 0]) + m[9:]}
+    how = bytes([*color, 1, 255]) if color else bytes([ACCENT_SLOT, 0, 0, 4, 0])
+    return {**node, "meta": m[:4] + how + m[9:], "color": color}
+
+
+def core(shape):
+    """A numeral's shape less its rim."""
+    padded = Image.new("L", (shape.width + 2 * RIM, shape.height + 2 * RIM))
+    padded.paste(shape, (RIM, RIM))
+    return padded.filter(ImageFilter.MinFilter(2 * RIM + 1)).crop((RIM, RIM, RIM + shape.width, RIM + shape.height))
 
 
 def circle():
@@ -116,18 +126,20 @@ def screens():
     disc = circle()
     glyphs = [[glyph(d, w, h) for d in range(count)] for _, _, _, w, h, count in PLACES]
 
-    def numerals():
-        return [paint(image(glyphs[i], x, y, source)) for i, (source, x, y, *_) in enumerate(PLACES)]
+    cores = [[core(g) for g in digits] for digits in glyphs]
+
+    def numerals(shapes, color=None):
+        return [paint(image(shapes[i], x, y, source), color) for i, (source, x, y, *_) in enumerate(PLACES)]
 
     def strip(top, height, conditions):
         """The part of the round screen in this row range, tinted, as a shape of its own."""
         a, b = max(top, 0), top + height
-        part = disc.crop((0, a, S, b)).point(lambda v: v * FILL // 255)
-        left, _, right, _ = disc.crop((0, a, S, b)).getbbox()
+        part = disc.crop((0, a, S, b))
+        left, _, right, _ = part.getbbox()
         left, right = left & ~1, right + 1 & ~1
         return {**paint(image(part.crop((left, 0, right, b - a)), left, a)), "when": conditions}
 
-    main = [paint(image(disc.point(lambda v: v * WASH // 255), 0, 0)), *numerals()]
+    main = [paint(image(disc.point(lambda v: v * WASH // 255), 0, 0)), *numerals(glyphs)]
     # Seconds come as two digits. Once a ten is complete, one block of 10 strips' height covers it ...
     for ten in range(1, 6):
         main.append(strip(S - 10 * BAND * ten, 10 * BAND, [(SEC_TENS, GTE, ten)]))
@@ -137,7 +149,9 @@ def screens():
             when = [(SEC_TENS, GTE, ten), (SEC_TENS, LTE, ten), (SEC_ONES, GTE, one)]
             main.append(strip(S - BAND * (10 * ten + one), BAND, when))
 
-    return main, numerals()
+    # Last, and never hidden, so on top however the watch stacks the strips.
+    main += numerals(cores, (0, 0, 0))
+    return main, numerals(glyphs)
 
 
 def render(nodes, hour, minute, second, accent=ACCENT):
@@ -150,7 +164,7 @@ def render(nodes, hour, minute, second, accent=ACCENT):
         if all(test[op](values[source], value) for source, op, value in node.get("when", [])):
             frames = node["frames"]
             mask = frames[values.get(node["meta"][9], 0) % len(frames)]
-            img.paste(accent, (node["x"], node["y"]), mask)
+            img.paste(node["color"] or accent, (node["x"], node["y"]), mask)
     return img
 
 
