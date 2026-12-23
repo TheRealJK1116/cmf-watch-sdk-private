@@ -7,7 +7,7 @@ enum class SensorState(val hint: String) {
     UNKNOWN("Not connected"),
     STARTING("Waiting for the watch app"),
     NO_APP("Open fmc-heartbeat on the watch"),
-    PAUSED("A call or notification covers the app on the watch"),
+    PAUSED("Paused by the watch (screen off, call or notification)"),
     NO_REPORTS("No data from the app: is fmc-heartbeat the open app, and was the watch paired once?"),
     IDLE("The watch app is idle"),
     MEASURING("Measuring"),

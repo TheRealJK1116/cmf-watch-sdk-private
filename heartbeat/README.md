@@ -70,7 +70,10 @@ To try OBS without a watch: `--demo`. Every screen then says the data is made up
   connected, the window says **Wake the watch screen**. After the computer disconnects with the
   screen off, the sensor stops at the next wake.
 - A call or notification popup on the watch pauses the readings.
-- Whether readings keep updating with the screen off has not been tested on hardware.
+- **A dark screen can pause the app** (seen on hardware, about 10 s after the screen went off). So the
+  screen stays on while the computer is reading, which uses noticeably more battery; charge the watch
+  for long sessions. The **Screen** row on the watch switches this to *Sleeps*. Don't blank the screen
+  by hand while streaming.
 
 ## Tests
 ```sh

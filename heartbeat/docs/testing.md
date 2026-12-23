@@ -11,7 +11,7 @@ Nothing here has run on a real watch yet. Work through these in order and stop a
 | 5 | `./gradlew :app:run --args="--headless"` | `connected: Measuring` |
 | 6 | `curl http://127.0.0.1:8765/api/v1/heart-rate` | `"valid":true` and a plausible `bpm`; compare with the watch face |
 | 7 | move about for a few minutes | the value follows, and note how often it really changes |
-| 8 | let the screen go dark for 5 minutes | does `bpm` keep changing? |
+| 8 | leave the watch alone for 5 minutes (**Screen: Stays on**) | the screen stays lit, `bpm` keeps changing |
 | 9 | walk out of range and back | `reconnecting`, then readings again, nothing old shown |
 | 10 | take the watch off | `off_wrist`, `bpm: null` |
 | 11 | receive a notification | `paused`, then readings again |

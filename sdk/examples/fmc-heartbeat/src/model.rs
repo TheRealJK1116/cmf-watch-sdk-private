@@ -45,6 +45,8 @@ pub struct Model {
     lease: Option<Span>,
     grace: Option<Span>,
     stopped: bool,
+    /// The user's choice to let the screen sleep while a computer reads; a dark screen can pause the app.
+    may_sleep: bool,
     unsupported: bool,
     /// The sensor is requested; since when; a HEART event and a reading arrived since then.
     asked: Option<u32>,
@@ -62,6 +64,7 @@ impl Model {
             lease: None,
             grace: None,
             stopped: false,
+            may_sleep: false,
             unsupported: false,
             asked: None,
             heard: false,
@@ -110,6 +113,14 @@ impl Model {
         }
     }
 
+    pub fn toggle_screen(&mut self) {
+        self.may_sleep = !self.may_sleep;
+    }
+
+    pub fn keeps_screen(&self) -> bool {
+        !self.may_sleep
+    }
+
     pub fn stopped(&self) -> bool {
         self.stopped
     }
@@ -155,8 +166,11 @@ impl Model {
         self.worn
     }
 
+    /// Held while a computer reads (unless the user lets it sleep), else only until the first reading.
     pub fn hold_screen(&self, now: u32) -> bool {
-        !self.read && self.asked.is_some_and(|from| now.wrapping_sub(from) < HOLD_MS)
+        self.asked.is_some_and(|from| {
+            (!self.may_sleep && self.lease.is_some()) || (!self.read && now.wrapping_sub(from) < HOLD_MS)
+        })
     }
 
     pub fn state(&self, now: u32) -> State {
@@ -294,8 +308,20 @@ mod tests {
     }
 
     #[test]
-    fn screen_held_until_the_first_reading_or_the_deadline() {
+    fn screen_held_while_a_computer_reads() {
         let mut m = Model::new();
+        m.message(&LEASE_V, 0);
+        on(&mut m, 0);
+        m.heart(70, true);
+        assert!(m.hold_screen(HOLD_MS + 1));
+        m.expire(20_000);
+        assert!(!m.hold_screen(20_000), "the computer is gone");
+    }
+
+    #[test]
+    fn screen_allowed_to_sleep_is_held_only_until_the_first_reading() {
+        let mut m = Model::new();
+        m.toggle_screen();
         m.message(&LEASE_V, 0);
         on(&mut m, 0);
         assert!(m.hold_screen(0));

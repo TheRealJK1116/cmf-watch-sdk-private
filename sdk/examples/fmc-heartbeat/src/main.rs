@@ -1,5 +1,6 @@
 //! FMC Heartbeat: streams the live heart rate to the computer (heartbeat/README.md). The sensor runs only while the
-//! computer holds a lease (and briefly after launch); the screen is held only until the first reading. Heart-rate
+//! computer holds a lease (and briefly after launch). The screen stays on while the computer reads, unless the
+//! user lets it sleep: a dark screen paused the app on real hardware. Heart-rate
 //! values are personal data: shown here and sent to the computer that asked, never logged or stored.
 #![cfg_attr(any(target_os = "none", wp2_sim), no_main, cfg_attr(target_os = "none", no_std))]
 
@@ -29,7 +30,8 @@ mod device {
         bpm: Obj,
         note: Obj,
         button: Obj,
-        shown: Option<(u8, &'static str, bool)>,
+        lit: Obj,
+        shown: Option<(u8, &'static str, bool, bool)>,
     }
 
     fn build(lv: &Lv, b: &mut Batch) -> Result<Screen, LvError> {
@@ -51,14 +53,16 @@ mod device {
         b.text(note, "")?;
         let button = stock::row(b, root, "S", "Sharing", "")?;
         b.events(button, &[Ev::Clicked])?;
+        let lit = stock::row(b, root, "L", "Screen", "")?;
+        b.events(lit, &[Ev::Clicked])?;
         b.submit(lv)?;
-        Ok(Screen { bpm, note, button, shown: None })
+        Ok(Screen { bpm, note, button, lit, shown: None })
     }
 
     impl Screen {
         /// Sends only what changed: a redraw costs battery.
-        fn show(&mut self, lv: &Lv, b: &mut Batch, bpm: u8, note: &'static str, sharing: bool) {
-            if self.shown == Some((bpm, note, sharing)) {
+        fn show(&mut self, lv: &Lv, b: &mut Batch, bpm: u8, note: &'static str, sharing: bool, lit: bool) {
+            if self.shown == Some((bpm, note, sharing, lit)) {
                 return;
             }
             let mut digits = [b'0' + bpm / 100, b'0' + bpm / 10 % 10, b'0' + bpm % 10];
@@ -68,9 +72,10 @@ mod device {
                 && b.text(self.note, note).is_ok()
                 // the row's children follow it: circle, letter, name, detail
                 && b.text(Obj(self.button.0 + 4), if sharing { "On" } else { "Off" }).is_ok()
+                && b.text(Obj(self.lit.0 + 4), if lit { "Stays on" } else { "Sleeps" }).is_ok()
                 && b.submit(lv).is_ok();
             digits.fill(0);
-            self.shown = ok.then_some((bpm, note, sharing));
+            self.shown = ok.then_some((bpm, note, sharing, lit));
         }
     }
 
@@ -116,7 +121,7 @@ mod device {
                 host = send(api, model, state, now);
             }
             sent = Some(state);
-            screen.show(&lv, &mut b, model.bpm(), note(state, model.worn(), model.bpm(), host), !model.stopped());
+            screen.show(&lv, &mut b, model.bpm(), note(state, model.worn(), model.bpm(), host), !model.stopped(), model.keeps_screen());
 
             let Some(e) = api.event(model.wait(now)) else { continue };
             let now = api.now();
@@ -139,6 +144,7 @@ mod device {
                     }
                 }
                 LV if e.x == screen.button.0 as i16 && e.y == CLICKED => model.toggle(now),
+                LV if e.x == screen.lit.0 as i16 && e.y == CLICKED => model.toggle_screen(),
                 BUTTON => break,
                 // PAUSE and RESUME need nothing: the loader stops the sensor while paused and starts it again
                 _ => {}

@@ -81,8 +81,9 @@ class HeartbeatService(transport, settings) {    // state: StateFlow<Snapshot>
 - **Old is not current.** A reading older than the stale limit (5 s by default) is reported invalid.
   Each connection uses a new epoch, so messages queued on the watch before a drop are discarded.
 - **Battery.** The sensor runs only while the computer holds a lease (renewed every 5 s, expires
-  after 20 s). If the computer disappears, the watch turns the sensor off and waits. The app never
-  keeps the screen on.
+  after 20 s). If the computer disappears, the watch turns the sensor off and waits.
+- **Screen.** On the first hardware run a dark screen paused the app, so the app keeps the screen on
+  while it holds a lease (switchable on the watch). The cause of the pause is not yet known.
 - **Privacy.** Heart rate stays in memory. It is not logged and not written to disk. The pairing
   secret is read on each connection and never stored. The server listens on 127.0.0.1 and checks
   `Host` and `Origin`, so an ordinary web page cannot read it.
