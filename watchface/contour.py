@@ -19,11 +19,29 @@ HOUR_TENS, HOUR_ONES, MINUTE_TENS, MINUTE_ONES, MONTH, DAY = 0x05, 0x06, 0x0C, 0
 THEME = 4  # the watch's colour number 4, white
 WHITE, BLACK = (255, 255, 255), (0, 0, 0)
 
-H = 220  # height of every numeral
-HOUR_PLACES = ((HOUR_TENS, 9, 20, 138), (HOUR_ONES, 155, 20, 134))  # source, x, y, width
-MINUTE_PLACES = ((MINUTE_TENS, 10, 224, 140), (MINUTE_ONES, 176, 224, 140))
-HALO = 10  # the gap of background colour around the minutes, where they cross the hours
-DATE_X, MONTH_Y, DAY_Y = 386, 198, 248
+H = 220  # height of every numeral as drawn below, and the units of every number there
+# The original runs its numerals off the glass. Here they are shrunk until the widest box, sharp corners and all, is
+# inside the round screen.
+K = 0.72
+LEFT, TOP = 80, 80  # of the block the four numerals make
+
+
+def even(v):
+    return 2 * round(v / 2)
+
+
+def placed(source, x, y, w):
+    """A numeral's place on the screen from its place in the full-size drawing."""
+    return source, round(LEFT + (x - 9) * K), round(TOP + (y - 20) * K), even(w * K)
+
+
+# source, x, y, width in the full-size drawing
+HOURS = ((HOUR_TENS, 9, 20, 138), (HOUR_ONES, 155, 20, 134))
+MINUTES = ((MINUTE_TENS, 10, 224, 140), (MINUTE_ONES, 176, 224, 140))
+HOUR_PLACES = tuple(placed(*p) for p in HOURS)
+MINUTE_PLACES = tuple(placed(*p) for p in MINUTES)
+HALO = round(10 * K)  # the gap of background colour around the minutes, where they cross the hours
+DATE_X, MONTH_Y, DAY_Y = 354, 204, 248
 MONTHS = "DEC JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV".split()  # the watch draws picture month % 12
 
 
@@ -70,7 +88,7 @@ def drawn(w, strokes, width, turned):
     d = ImageDraw.Draw(img)
     for points in strokes:
         stroke(d, points, width)
-    img = img.resize((w, H), Image.LANCZOS)
+    img = img.resize((even(w * K), round(H * K)), Image.LANCZOS)
     return img.rotate(180) if turned else img
 
 
@@ -197,7 +215,7 @@ def screens(fonts):
     disc = Image.new("L", (S * SS, S * SS))
     ImageDraw.Draw(disc).ellipse((0, 0, S * SS - 1, S * SS - 1), fill=255)
     disc = disc.resize((S, S), Image.LANCZOS)
-    hours = [[solid(d, w) for d in range(3 if source == HOUR_TENS else 10)] for source, _, _, w in HOUR_PLACES]
+    hours = [[solid(d, w) for d in range(3 if source == HOUR_TENS else 10)] for source, _, _, w in HOURS]
     lines = [inline(d) for d in range(10)]
 
     def on_disc(shape, x, y):
@@ -215,15 +233,15 @@ def screens(fonts):
                       color)
                 for source, x, y, _ in MINUTE_PLACES]
 
-    months = lettering(fonts, 27, MONTHS)
+    months = lettering(fonts, 23, MONTHS)
     width = max(m.width for m in months)
     cells = []
     for m in months:  # one width, so the picker stays centred
         cell = Image.new("RGBA", (width, m.height))
         cell.paste(m, ((width - m.width) // 2, 0))
         cells.append(cell)
-    days = lettering(fonts, 46, "0123456789")
-    date = [{**image(cells, DATE_X - width // 2, MONTH_Y - 16, MONTH), "color": None},
+    days = lettering(fonts, 39, "0123456789")
+    date = [{**image(cells, DATE_X - width // 2, MONTH_Y - 14, MONTH), "color": None},
             row(DATE_X - 50, DAY_Y - days[0].height // 2, 100, days[0].height, [number(days, 2, 0, 0, DAY, auto=True)])]
 
     # the order is the stacking: disc, hours, the gaps around the minutes, the minutes
@@ -268,10 +286,10 @@ def main():
         sheet.paste(render(face, *when, theme), (i * (S + 10), 0))
     sheet.save(OUT / "contour-preview-times.png")
     render(aod, 1, 43, 12, 23).save(OUT / "contour-preview-aod.png")
-    digits = Image.new("RGB", (10 * 150, 2 * 230), WHITE)
+    digits = Image.new("RGB", (10 * 115, 2 * 175), WHITE)
     for d in range(10):
-        digits.paste(BLACK, (d * 150 + 5, 5), solid(d, 134))
-        digits.paste(BLACK, (d * 150 + 5, 235), inline(d))
+        digits.paste(BLACK, (d * 115 + 5, 5), solid(d, 134))
+        digits.paste(BLACK, (d * 115 + 5, 180), inline(d))
     digits.save(OUT / "contour-digits.png")
     print(f"contour.bin {len(data)} bytes, {len(face)} layers")
 

@@ -53,7 +53,8 @@ renderer. The upload is `src/wp2apps/dial.py`, after cmf-watch-utils' `wf-flash`
 # Contour
 
 Hours in solid condensed numerals, minutes in three-line numerals laid over them (in the manner of the 1968 Mexico
-Olympics lettering), and the date. Traced from a photo of a Galaxy Watch face.
+Olympics lettering), and the date. Traced from a photo of a Galaxy Watch face, and shrunk so that no numeral
+runs off the screen.
 
 ![Contour at four times, and always-on](contour-preview-times.png)
 
@@ -64,8 +65,9 @@ uv run --locked wp2apps face watchface/contour.bin --address <ADDRESS>
 The disc is white; change it in the face editor (long press the face, gear, **Colour**). The always-on screen shows the
 numerals only, in that colour on black.
 
-Every layer is always on screen and only picks a picture by a digit, the month or the day, as Ember does. Not yet tried
-on a watch. `contour.py` builds it (needs Pillow, lz4 and Roboto Bold for the date, npm `@fontsource/roboto`, SIL OFL
+Every layer is always on screen and only picks a picture by a digit, the month or the day, as Ember does. An earlier,
+larger size ran on a real watch; this one is not yet tried there. `contour.py` builds it (needs Pillow, lz4 and Roboto
+Bold for the date, npm `@fontsource/roboto`, SIL OFL
 1.1); the numerals are drawn by the script.
 
 ![The numerals](contour-digits.png)
