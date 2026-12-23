@@ -14,6 +14,9 @@ pub const GRACE_MS: u32 = 60_000;
 pub const WAKE_MS: u32 = 3_000;
 /// The screen is held at most this long for the first reading.
 pub const HOLD_MS: u32 = 20_000;
+/// The picture goes black this long after launch or the last tap, until tapped. The screen stays held and the
+/// sensor keeps running: only the lit pixels go.
+pub const BLANK_MS: u32 = 30_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -54,6 +57,9 @@ pub struct Model {
     read: bool,
     bpm: u8,
     worn: bool,
+    /// Black until tapped; else counting from `tapped`.
+    blank: bool,
+    tapped: u32,
 }
 
 impl Model {
@@ -71,11 +77,24 @@ impl Model {
             read: false,
             bpm: 0,
             worn: false,
+            blank: false,
+            tapped: 0,
         }
     }
 
     pub fn launch(&mut self, now: u32) {
         self.grace = Some(Span { from: now, ms: GRACE_MS });
+        self.tap(now);
+    }
+
+    /// A touch of the app: shows the picture for another [`BLANK_MS`].
+    pub fn tap(&mut self, now: u32) {
+        self.blank = false;
+        self.tapped = now;
+    }
+
+    pub fn blank(&self) -> bool {
+        self.blank
     }
 
     /// A message from the computer; `false` if it is not HB1.
@@ -103,6 +122,7 @@ impl Model {
     pub fn expire(&mut self, now: u32) {
         self.lease = self.lease.filter(|s| s.left(now).is_some());
         self.grace = self.grace.filter(|s| s.left(now).is_some());
+        self.blank |= now.wrapping_sub(self.tapped) >= BLANK_MS;
     }
 
     /// The user's switch on the watch.
@@ -192,6 +212,9 @@ impl Model {
         let mut wait = u32::MAX;
         for span in [self.lease, self.grace].into_iter().flatten() {
             wait = wait.min(span.left(now).unwrap_or(0));
+        }
+        if !self.blank {
+            wait = wait.min(BLANK_MS.saturating_sub(now.wrapping_sub(self.tapped)));
         }
         if let Some(from) = self.asked {
             let gone = now.wrapping_sub(from);
@@ -328,6 +351,29 @@ mod tests {
         assert!(!m.hold_screen(HOLD_MS));
         m.heart(70, true);
         assert!(!m.hold_screen(1));
+    }
+
+    #[test]
+    fn blank_after_30_s_until_tapped() {
+        let mut m = Model::new();
+        m.launch(1000);
+        m.message(&LEASE_V, 1000);
+        on(&mut m, 1000);
+        m.heart(70, true);
+        m.expire(BLANK_MS + 999);
+        assert!(!m.blank());
+        m.message(&LEASE_V, BLANK_MS + 999);
+        assert_eq!(m.wait(BLANK_MS + 999), 1);
+        m.expire(BLANK_MS + 1000);
+        assert!(m.blank());
+        assert!(m.hold_screen(BLANK_MS + 1000), "black, not off: the app keeps running");
+        assert!(m.wait(BLANK_MS + 1000) > 0, "no busy loop once black");
+        m.expire(5);
+        assert!(m.blank(), "stays black across the clock wrap");
+        m.tap(40_000);
+        assert!(!m.blank());
+        m.expire(40_000 + BLANK_MS);
+        assert!(m.blank());
     }
 
     #[test]

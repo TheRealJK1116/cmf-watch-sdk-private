@@ -1,6 +1,7 @@
 //! FMC Heartbeat: streams the live heart rate to the computer (heartbeat/README.md). The sensor runs only while the
 //! computer holds a lease (and briefly after launch). The screen stays on while the computer reads, unless the
-//! user lets it sleep: a dark screen paused the app on real hardware. Heart-rate
+//! user lets it sleep: a dark screen paused the app on real hardware. To save power the picture goes black after
+//! 30 s until tapped. Heart-rate
 //! values are personal data: shown here and sent to the computer that asked, never logged or stored.
 #![cfg_attr(any(target_os = "none", wp2_sim), no_main, cfg_attr(target_os = "none", no_std))]
 
@@ -31,6 +32,9 @@ mod device {
         note: Obj,
         button: Obj,
         lit: Obj,
+        /// A black sheet over everything; a tap removes it.
+        cover: Obj,
+        covered: bool,
         shown: Option<(u8, &'static str, bool, bool)>,
     }
 
@@ -55,11 +59,32 @@ mod device {
         b.events(button, &[Ev::Clicked])?;
         let lit = stock::row(b, root, "L", "Screen", "")?;
         b.events(lit, &[Ev::Clicked])?;
+        // created last, so it lies on top
+        let cover = b.create(Class::Obj, ROOT)?;
+        b.size(cover, 466, 466)?;
+        b.align(cover, Align::Center, 0, 0)?;
+        for p in [Prop::BorderWidth, Prop::Radius, Prop::BgColor] {
+            b.style(cover, p, 0, 0)?;
+        }
+        b.style(cover, Prop::BgOpa, 0, 255)?;
+        b.flags(cover, &[Flag::Hidden, Flag::Clickable], &[Flag::Scrollable])?;
+        b.events(cover, &[Ev::Clicked])?;
         b.submit(lv)?;
-        Ok(Screen { bpm, note, button, lit, shown: None })
+        Ok(Screen { bpm, note, button, lit, cover, covered: false, shown: None })
     }
 
     impl Screen {
+        fn cover(&mut self, lv: &Lv, b: &mut Batch, on: bool) {
+            if self.covered == on {
+                return;
+            }
+            let hidden: &[Flag] = &[Flag::Hidden];
+            let (set, clear) = if on { (&[][..], hidden) } else { (hidden, &[][..]) };
+            if b.flags(self.cover, set, clear).is_ok() && b.submit(lv).is_ok() {
+                self.covered = on;
+            }
+        }
+
         /// Sends only what changed: a redraw costs battery.
         fn show(&mut self, lv: &Lv, b: &mut Batch, bpm: u8, note: &'static str, sharing: bool, lit: bool) {
             if self.shown == Some((bpm, note, sharing, lit)) {
@@ -121,7 +146,11 @@ mod device {
                 host = send(api, model, state, now);
             }
             sent = Some(state);
-            screen.show(&lv, &mut b, model.bpm(), note(state, model.worn(), model.bpm(), host), !model.stopped(), model.keeps_screen());
+            screen.cover(&lv, &mut b, model.blank());
+            // nothing to redraw behind the black sheet
+            if !model.blank() {
+                screen.show(&lv, &mut b, model.bpm(), note(state, model.worn(), model.bpm(), host), !model.stopped(), model.keeps_screen());
+            }
 
             let Some(e) = api.event(model.wait(now)) else { continue };
             let now = api.now();
@@ -143,8 +172,15 @@ mod device {
                         }
                     }
                 }
-                LV if e.x == screen.button.0 as i16 && e.y == CLICKED => model.toggle(now),
-                LV if e.x == screen.lit.0 as i16 && e.y == CLICKED => model.toggle_screen(),
+                LV if e.x == screen.cover.0 as i16 && e.y == CLICKED => model.tap(now),
+                LV if e.x == screen.button.0 as i16 && e.y == CLICKED => {
+                    model.tap(now);
+                    model.toggle(now);
+                }
+                LV if e.x == screen.lit.0 as i16 && e.y == CLICKED => {
+                    model.tap(now);
+                    model.toggle_screen();
+                }
                 BUTTON => break,
                 // PAUSE and RESUME need nothing: the loader stops the sensor while paused and starts it again
                 _ => {}

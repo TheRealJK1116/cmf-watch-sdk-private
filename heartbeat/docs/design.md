@@ -84,6 +84,7 @@ class HeartbeatService(transport, settings) {    // state: StateFlow<Snapshot>
   after 20 s). If the computer disappears, the watch turns the sensor off and waits.
 - **Screen.** On the first hardware run a dark screen paused the app, so the app keeps the screen on
   while it holds a lease (switchable on the watch). The cause of the pause is not yet known.
+  To spend less on it, the app covers its picture in black after 30 s until tapped.
 - **Privacy.** Heart rate stays in memory. It is not logged and not written to disk. The pairing
   secret is read on each connection and never stored. The server listens on 127.0.0.1 and checks
   `Host` and `Origin`, so an ordinary web page cannot read it.

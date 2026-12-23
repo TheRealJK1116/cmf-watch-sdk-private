@@ -74,6 +74,8 @@ To try OBS without a watch: `--demo`. Every screen then says the data is made up
   screen stays on while the computer is reading, which uses noticeably more battery; charge the watch
   for long sessions. The **Screen** row on the watch switches this to *Sleeps*. Don't blank the screen
   by hand while streaming.
+- To save power the app's picture **goes black 30 s after launch or the last tap**; tap to bring it
+  back. The panel stays on behind it (so do the sensor and Bluetooth). The saving is not measured.
 
 ## Tests
 ```sh
