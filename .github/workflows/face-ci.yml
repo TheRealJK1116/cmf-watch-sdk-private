@@ -65,4 +65,4 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add heartbeat/docs/screens/dial-*.png
-          git commit -qm "face: preview pictures" && git push -q origin "HEAD:${GITHUB_REF_NAME}"
+          git diff --cached --quiet || { git commit -qm "face: preview pictures" && git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:${GITHUB_REF_NAME}"; }

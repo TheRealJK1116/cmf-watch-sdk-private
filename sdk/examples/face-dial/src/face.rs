@@ -51,8 +51,10 @@ const RIM: Rgb = Rgb(96, 12, 10);
 const ORANGE: Rgb = Rgb(255, 88, 0);
 const GREY: Rgb = Rgb(130, 130, 130);
 const DAYS: [&str; 7] = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-/// Calorie segments, 12 degrees each from 2 o'clock to 8 o'clock.
-pub const SEGMENTS: u32 = 15;
+/// Calorie segments, 12 degrees each: the goal is the arc from 2 o'clock to 6 o'clock.
+pub const SEGMENTS: u32 = 10;
+/// Segments that only continue the track from 6 to 8 o'clock, never lit.
+const TRAIL: u32 = 5;
 
 /// Clock degrees (0 = 12 o'clock, clockwise) to the kit's turns (0 = 3 o'clock).
 fn turn(deg: i32) -> u16 {
@@ -167,7 +169,7 @@ fn calories(s: &mut impl Surface, kcal: Option<(u32, u32)>) {
         let (x, y) = polar(224, turn(deg));
         s.rect(x - 4, y - 4, 8, 8, TICK.rgb565());
     }
-    for i in 0..SEGMENTS {
+    for i in 0..SEGMENTS + TRAIL {
         let c = if i < on { mix(Rgb(255, 112, 0), Rgb(255, 22, 0), i, SEGMENTS - 1) } else { TRACK };
         arc(s, C, C, 187, 214, turn(60 + 12 * i as i32 + 1), sweep(10), c, None, BLACK);
     }
@@ -257,7 +259,7 @@ mod tests {
     fn calorie_segments() {
         assert_eq!(lit(0, 500), 0);
         assert_eq!(lit(1, 500), 1);
-        assert_eq!(lit(250, 500), 8);
+        assert_eq!(lit(250, 500), 5);
         assert_eq!(lit(500, 500), SEGMENTS);
         assert_eq!(lit(u32::MAX, 500), SEGMENTS);
         assert_eq!(lit(100, 0), 0);
