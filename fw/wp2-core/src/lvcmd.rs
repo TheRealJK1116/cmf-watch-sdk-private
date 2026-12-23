@@ -721,6 +721,13 @@ pub fn steps(buf: &[u8]) -> bool {
     buf.len() == 12 && buf[..4] == [0x22, 8, 0, 0]
 }
 
+/// TODAY record (op 0x27, handle 0, payload = 12 bytes the loader overwrites with the calories burned today, their
+/// goal and the last heart rate reading (0 = none), u32 LE each), alone in a batch (docs/abi-1.4.md, "Today"). On an
+/// older loader op 0x27 is `Malformed` (-22).
+pub fn today(buf: &[u8]) -> bool {
+    buf.len() == 16 && buf[..4] == [0x27, 12, 0, 0]
+}
+
 /// ALARM record (op 0x23, handle 0, payload = delay in ms, u32 LE, 0 = none), alone in a batch (docs/abi-1.4.md,
 /// "Alarms"). On an older loader op 0x23 is `Malformed` (-22), as 0x24.
 pub fn alarm(buf: &[u8]) -> Option<u32> {
@@ -1456,6 +1463,14 @@ mod tests {
     fn steps_record() {
         let buf = [0x22, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         assert!(steps(&buf) && !steps(&buf[..11]));
+        assert_eq!(validate(&buf, &Table::new(), 0), Err(Error::Malformed), "what an older loader answers");
+    }
+
+    #[test]
+    fn today_record() {
+        let mut buf = [0; 16];
+        buf[..4].copy_from_slice(&[0x27, 12, 0, 0]);
+        assert!(today(&buf) && !today(&buf[..15]) && !steps(&buf));
         assert_eq!(validate(&buf, &Table::new(), 0), Err(Error::Malformed), "what an older loader answers");
     }
 

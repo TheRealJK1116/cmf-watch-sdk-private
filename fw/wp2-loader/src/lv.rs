@@ -272,6 +272,9 @@ pub fn tick() {
         crate::svc::file(cmd, (buf.as_ptr() as *mut u8, buf.len()))
     } else if wp2_core::accent::request(buf).is_some() {
         crate::accent::execute(unsafe { core::slice::from_raw_parts_mut(buf.as_ptr() as *mut u8, buf.len()) })
+    } else if lvcmd::today(buf) {
+        // as STEPS: the payload is the app's to overwrite
+        today(unsafe { (p as *mut u8).add(4) })
     } else if lvcmd::steps(buf) {
         // the record lies in the app block (checked in submit): its payload is the app's to overwrite
         steps(unsafe { (p as *mut u8).add(4) })
@@ -301,6 +304,32 @@ fn steps(out: *mut u8) -> i32 {
         for (i, prop) in [PROP_TOTALS, PROP_GOALS].into_iter().enumerate() {
             stock!(UX2SYS_GET, fn(u32, *mut u32) -> i32)(prop, buf);
             unsafe { core::ptr::copy_nonoverlapping(buf as *const u8, out.add(4 * i), 4) };
+        }
+        0
+    }
+}
+
+/// UI thread, as `steps`: calories and goal as the stock activity view reads them, and the last heart rate the stock
+/// stored (a read: the sensor is not touched).
+fn today(out: *mut u8) -> i32 {
+    #[cfg(feature = "wp3")]
+    {
+        let _ = out;
+        -95
+    }
+    #[cfg(not(feature = "wp3"))]
+    {
+        use crate::plat::stock::{HR_BPM, PROP_GOALS, PROP_TOTALS, TOTALS_LEN, UX2SYS_GET};
+        static mut DATA: [u32; TOTALS_LEN / 4] = [0; TOTALS_LEN / 4]; // not on the stock UI task's stack
+        let buf = &raw mut DATA as *mut u32;
+        let get = stock!(UX2SYS_GET, fn(u32, *mut u32) -> i32);
+        get(PROP_TOTALS, buf);
+        let kcal = unsafe { buf.add(0x1A4 / 4).read() };
+        get(PROP_GOALS, buf);
+        let goal = unsafe { buf.add(2).read() };
+        let heart = u32::from(unsafe { (HR_BPM as *const u8).read_volatile() });
+        for (i, v) in [kcal, goal, heart].into_iter().enumerate() {
+            unsafe { core::ptr::copy_nonoverlapping(v.to_le_bytes().as_ptr(), out.add(4 * i), 4) };
         }
         0
     }

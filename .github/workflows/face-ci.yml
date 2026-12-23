@@ -1,0 +1,64 @@
+name: face
+on:
+  push:
+    branches: ["arena/**"]
+    paths: ["sdk/**", "fw/wp2-core/**", "fw/wp2-loader/**", ".github/workflows/face-ci.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  face:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+      - name: toolchain
+        run: |
+          rustup target add thumbv7em-none-eabi
+          sudo apt-get install -y -q llvm >/dev/null
+          heartbeat/ci/run.sh cargo install resvg --locked
+      - name: tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/preview"
+          (cd sdk && FACE_PREVIEW="$RUNNER_TEMP/preview" ../heartbeat/ci/run.sh cargo test -p face-dial --target x86_64-unknown-linux-gnu)
+          (cd fw && ../heartbeat/ci/run.sh cargo test -p wp2-core --target x86_64-unknown-linux-gnu today_record)
+      - name: face package
+        run: |
+          heartbeat/ci/run.sh scripts/build-app face-dial 1
+          echo "::notice title=face package::$(uv run --locked wp2apps info target/face-dial.wp2app | tr '\n' ' ')"
+      # the official loader release that goes with stub 32, plus only this branch's TODAY record
+      - name: loader package
+        run: |
+          git fetch -q https://github.com/fmctools/cmf-watch-sdk refs/tags/loader-2026-12-22-db4f5fc
+          git worktree add -q "$RUNNER_TEMP/loader" FETCH_HEAD
+          git diff e9f22df8b9e1960ab20500f0d25522140404bd39 HEAD -- fw/wp2-core/src/lvcmd.rs fw/wp2-loader/src/lv.rs \
+            | git -C "$RUNNER_TEMP/loader" apply --3way
+          out=$RUNNER_TEMP/loader/fw/target/thumbv7em-none-eabi/release
+          (cd "$RUNNER_TEMP/loader/fw" && "$GITHUB_WORKSPACE/heartbeat/ci/run.sh" cargo build --release -p wp2-loader)
+          llvm-objcopy -O binary --set-section-flags .data=alloc,load,contents "$out/wp2-loader" target/loader.bin
+          heartbeat/ci/run.sh uv run --locked wp2apps pack target/loader.bin --elf "$out/wp2-loader" --kind loader \
+            --name loader --version 900 --output target/loader-today.wp2app
+          echo "::notice title=loader package::$(uv run --locked wp2apps info target/loader-today.wp2app | tr '\n' ' ')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: face-dial
+          path: |
+            target/face-dial.wp2app
+            target/loader-today.wp2app
+      - name: commit preview
+        if: contains(github.event.head_commit.message, '[screenshots]')
+        run: |
+          mkdir -p heartbeat/docs/screens
+          uv run --with pillow python -c "
+          import sys; from PIL import Image
+          for n in ('face','unknown','full','ambient'):
+              Image.open(f'{sys.argv[1]}/{n}.ppm').save(f'heartbeat/docs/screens/dial-{n}.png')
+          " "$RUNNER_TEMP/preview"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add heartbeat/docs/screens/dial-*.png
+          git commit -qm "face: preview pictures" && git push -q origin "HEAD:${GITHUB_REF_NAME}"
