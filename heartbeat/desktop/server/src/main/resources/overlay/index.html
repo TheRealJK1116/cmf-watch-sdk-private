@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FMC Heartbeat overlay</title>
+<link rel="stylesheet" href="/overlay/overlay.css">
+</head>
+<body>
+<main id="card" data-state="offline">
+  <svg id="heart" viewBox="0 0 32 29" aria-hidden="true">
+    <path d="M16 28C7 22 1 16 1 9.500 1 4.800 4.600 1 9 1c3 0 5.500 1.600 7 4 1.500-2.400 4-4 7-4 4.400 0 8 3.800 8 8.500C31 16 25 22 16 28z"/>
+  </svg>
+  <div id="reading"><span id="bpm">--</span><span id="unit">BPM</span></div>
+  <div id="status" role="status">Connecting</div>
+  <canvas id="graph" hidden></canvas>
+</main>
+<script src="/overlay/state.js"></script>
+<script src="/overlay/overlay.js"></script>
+</body>
+</html>

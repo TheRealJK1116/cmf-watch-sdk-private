@@ -30,3 +30,37 @@ jobs:
         with:
           name: fmc-heartbeat-watch-app
           path: target/fmc-heartbeat.wp2app
+  desktop:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: tools
+        run: sudo apt-get install -y -q dbus fonts-dejavu fonts-symbola libgl1 >/dev/null
+      - name: overlay tests
+        run: heartbeat/ci/run.sh node --test heartbeat/overlay-test/state.test.js
+      - name: build and test
+        working-directory: heartbeat/desktop
+        run: ../ci/run.sh ./gradlew --console=plain --continue test :app:packageUberJarForCurrentOS
+      - name: end to end over a fake BlueZ
+        run: heartbeat/ci/run.sh uv run --locked python heartbeat/e2e/run.py "$(ls heartbeat/desktop/app/build/compose/jars/*.jar)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fmc-heartbeat-linux
+          path: |
+            heartbeat/desktop/app/build/compose/jars/*.jar
+            heartbeat/desktop/app/build/screenshots
+      # pictures of the window for the documentation, refreshed only when asked for
+      - name: commit screenshots
+        if: contains(github.event.head_commit.message, '[screenshots]')
+        run: |
+          mkdir -p heartbeat/docs/screens && cp heartbeat/desktop/app/build/screenshots/*.png heartbeat/docs/screens/
+          git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add heartbeat/docs/screens
+          git commit -qm "heartbeat: window screenshots from CI" && git pull -q --rebase && git push -q

@@ -1,0 +1,73 @@
+/* Transparent page; everything scales with --scale. */
+html, body { margin: 0; background: transparent; overflow: hidden; }
+#card {
+  --fg: #fff;
+  --accent: #ff3b5c;
+  --bg: transparent;
+  --font: system-ui, sans-serif;
+  --scale: 1;
+  --beat: 1s;
+  display: inline-grid;
+  grid-template-columns: auto auto;
+  grid-template-areas: "heart reading" "status status" "graph graph";
+  align-items: center;
+  column-gap: calc(14px * var(--scale));
+  margin: calc(8px * var(--scale));
+  padding: calc(12px * var(--scale)) calc(18px * var(--scale));
+  color: var(--fg);
+  background: var(--bg);
+  font-family: var(--font);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .75);
+  border-radius: calc(14px * var(--scale));
+}
+[hidden] { display: none !important; }
+#heart { grid-area: heart; width: calc(56px * var(--scale)); fill: var(--accent); filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .6)); }
+#reading { grid-area: reading; display: flex; align-items: baseline; gap: calc(8px * var(--scale)); }
+#bpm { font-size: calc(72px * var(--scale)); font-weight: 700; line-height: 1; min-width: 2.2ch; font-variant-numeric: tabular-nums; }
+#unit { font-size: calc(18px * var(--scale)); opacity: .8; }
+#status { grid-area: status; justify-self: center; font-size: calc(14px * var(--scale)); opacity: .85; white-space: nowrap; }
+#graph { grid-area: graph; width: calc(240px * var(--scale)); height: calc(60px * var(--scale)); margin-top: calc(6px * var(--scale)); }
+[data-state="live"] #heart { animation: beat var(--beat) ease-in-out infinite; }
+[data-state="stale"] #heart, [data-state="offline"] #heart { fill: #8a8f98; }
+[data-state="stale"] #bpm, [data-state="offline"] #bpm { color: #8a8f98; }
+@keyframes beat { 0%, 45%, 100% { transform: scale(1); } 12% { transform: scale(1.18); } 26% { transform: scale(.98); } 34% { transform: scale(1.08); } }
+
+.preset-minimal #status { font-size: calc(12px * var(--scale)); }
+.preset-minimal [data-state="live"] #status { visibility: hidden; }
+
+.preset-hud #card {
+  --accent: #27f5c2;
+  --bg: rgba(8, 14, 24, .72);
+  --font: "Rajdhani", "Orbitron", ui-monospace, monospace;
+  border: calc(2px * var(--scale)) solid var(--accent);
+  border-radius: 0;
+  clip-path: polygon(0 0, 92% 0, 100% 16%, 100% 100%, 8% 100%, 0 84%);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+
+.preset-medical #card {
+  --fg: #53ff7a;
+  --accent: #53ff7a;
+  --bg: rgba(0, 0, 0, .86);
+  --font: ui-monospace, "DejaVu Sans Mono", monospace;
+  text-shadow: 0 0 6px rgba(83, 255, 122, .55);
+  border: 1px solid #1d5c2c;
+  border-radius: calc(4px * var(--scale));
+}
+
+.preset-compact #card {
+  --bg: rgba(0, 0, 0, .55);
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  grid-template-areas: "heart reading" "status status";
+  column-gap: calc(6px * var(--scale));
+  padding: calc(5px * var(--scale)) calc(10px * var(--scale));
+  border-radius: calc(20px * var(--scale));
+}
+.preset-compact #heart { width: calc(22px * var(--scale)); }
+.preset-compact #bpm { font-size: calc(28px * var(--scale)); }
+.preset-compact #unit { font-size: calc(11px * var(--scale)); }
+.preset-compact #status { font-size: calc(10px * var(--scale)); }
+.preset-compact [data-state="live"] #status { display: none; }
