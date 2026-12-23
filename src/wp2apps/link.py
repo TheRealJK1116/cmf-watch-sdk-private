@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import hashlib
 import os
 import struct
@@ -47,6 +48,11 @@ def decrypt(key: bytes, data: bytes) -> bytes:
 STUB_INFO = 0x90A0  # install.INFO, answered by the stub only with a bound session
 STUB_EVENT = 0xB0A6  # app -> host frames, unsolicited (docs/abi-1.1.md)
 PING_REPLY = 0x90A7 | 0xA000  # the stub's answer to a PING (channel.ping)
+# INFO, BEGIN, DATA, END, DELETE and the Watch 3 Pro's DATA. A reply names neither its request nor its slot, so one
+# left over from an earlier request (seen on Linux: the loader's INFO header read as the stub version) shifts every
+# later answer by one. Before these, frames are dropped until the link has been quiet for QUIET_S.
+INSTALL_OPCODES = frozenset({0x90A0, 0x90A1, 0x90A2, 0x90A3, 0x90A4, 0x90A9})
+QUIET_S = 0.15
 
 
 def frame(c1: int, c2: int, payload: bytes, key: bytes | None) -> bytes:
@@ -134,6 +140,12 @@ class Session:
             raise ValueError(f"unexpected {field} reply {text!r}")
         return text[len(field) + 1:-len(",OK")]
 
+    async def _settle(self) -> None:
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(2.0):  # a link that never goes quiet must not hang the request
+                while True:
+                    await asyncio.wait_for(self.frames.get(), QUIET_S)
+
     async def _exchange(self, c2, payload, expect, key, timeout):
         await self.gatt.write(CMD_W, frame(SYSTEM, c2, payload, key), response=False)
         async with asyncio.timeout(timeout):
@@ -147,6 +159,8 @@ class Session:
         if c1 != SYSTEM:
             raise ValueError("only system commands are supported")
         key = key or self.key
+        if c2 in INSTALL_OPCODES:
+            await self._settle()
         await self.gatt.write(CMD_W, frame(SYSTEM, c2, payload, key), response=False)
         # on a shared link (iOS) the notifications carry other hosts' frames too: skip what this key cannot open
         q = self.pings if expect == PING_REPLY else self.frames
