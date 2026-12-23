@@ -30,6 +30,12 @@ Pick **Ember** the way you pick any face: long press the current face.
 
 The install prints an `id`; `wp2apps face watchface/dial.bin --remove <id>` removes that face again.
 
+## Colour
+
+Long press the face, tap its gear, then **Colour**. Everything orange (ticks, calorie arc, `KCAL`, battery ring,
+circles, second hand) follows the choice, the dark shades as fainter versions of it. Text, hands and the always-on
+screen keep their own colours.
+
 ## Change it
 
 `build.py` holds the whole design and writes `dial.bin` and the preview pictures:

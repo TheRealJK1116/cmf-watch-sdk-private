@@ -19,12 +19,16 @@ FONT = str(Path(sys.argv[1]) / "inter-latin-500-normal.woff")
 OUT = Path(__file__).parent
 S, C, SS = 466, 233, 4
 
-INK, WELL, TICK = (255, 224, 216), (70, 21, 17), (205, 58, 32)
-TRACK, RIM, ORANGE, WHITE, GREY = (82, 0, 18), (96, 12, 10), (255, 88, 0), (255, 255, 255), (130, 130, 130)
+INK, WHITE, GREY = (255, 224, 216), (255, 255, 255), (130, 130, 130)
+# Everything coloured is drawn in one colour and marked for the watch to repaint in the colour chosen in its face
+# editor (long press the face, gear, Colour). The repaint keeps each pixel's alpha, so the dark shades are alpha.
+ACCENT = (255, 65, 8)  # the watch's colour 1, its own orange (0xFA01, fw/wp2-core/src/accent.rs)
+ACCENT_SLOT = 1
+FULL, WELL, TRACK = ACCENT + (255,), ACCENT + (68,), ACCENT + (84,)
 
 # live-value ids (fmc docs, "Data-source ids")
 HOUR, MINUTE, HOUR_HAND, MINUTE_HAND, SECOND_HAND, WEEKDAY = 0x01, 0x0B, 0x0A, 0x0E, 0x72, 0x18
-STEPS, HEART, CALORIES_PCT, BATTERY, BATTERY_ALIAS = 0x19, 0x1A, 0x26, 0x24, 0x30
+STEPS, HEART, CALORIES_PCT, BATTERY = 0x19, 0x1A, 0x26, 0x24
 RGB565, RGB565A = 4, 5
 
 
@@ -63,7 +67,7 @@ def font(cap):
         size += 1
 
 
-BIG, MID, SMALL, TINY = (30, font(30)), (25, font(25)), (17, font(17)), (15, font(15))
+BIG, VALUE, SMALL, LABEL, TINY = [(cap, font(cap)) for cap in (30, 21, 17, 15, 13)]
 
 
 def text(s, style, color, track=2, width=None):
@@ -95,33 +99,37 @@ def heart(color):
     return shrink(img)
 
 
-def background():
-    img = canvas(S, S, (0, 0, 0, 255))
+def tinted():
+    """The coloured parts that never move."""
+    img = canvas(S, S)
     d = ImageDraw.Draw(img)
     # fine ticks from 8 o'clock over the top to 2 o'clock, square markers
     for deg in range(240, 421, 6):
-        d.line([polar(182, deg), polar(212, deg)], fill=TICK, width=3 * SS)
+        d.line([polar(180, deg), polar(207, deg)], fill=FULL, width=3 * SS)
     for deg in (240, 300, 0, 60):
-        x, y = (v / SS for v in polar(224, deg))
-        d.rectangle(((x - 4) * SS, (y - 4) * SS, (x + 4) * SS, (y + 4) * SS), fill=TICK)
+        x, y = (v / SS for v in polar(218, deg))
+        d.rectangle(((x - 4) * SS, (y - 4) * SS, (x + 4) * SS, (y + 4) * SS), fill=FULL)
     # the calorie track: 2 to 6 o'clock is the goal, 6 to 8 only continues it
     for i in range(15):
-        sector(d, 187, 214, 60 + 12 * i + 1, 60 + 12 * i + 11, TRACK)
-    for a0, a1 in ((60, 137), (163, 240)):
-        sector(d, 224, 226, a0, a1, RIM)
-    word = text("KCAL", TINY, TICK, track=3)
+        sector(d, 182, 207, 60 + 12 * i + 1, 60 + 12 * i + 11, TRACK)
+    # inside r = 226: the glass is round, and the first KCAL reached past what it shows
+    word = text("KCAL", TINY, FULL, track=3)
     big = word.resize((word.width * SS, word.height * SS), Image.BICUBIC).rotate(30, Image.BICUBIC, expand=True)
-    x, y = polar(225, 150)
+    x, y = polar(217, 150)
     img.alpha_composite(big, (int(x - big.width / 2), int(y - big.height / 2)))
     # complications
     disc(d, C - 97, C, 61, WELL)
     disc(d, C, C + 104, 61, WELL)
     sector(d, 43, 61, -135, 135, WELL, cx=C + 97)
-    img = shrink(img)
+    return shrink(img)
+
+
+def labels():
+    img = Image.new("RGBA", (S, S))
     put_centre(img, heart(INK), C - 97, C - 24)
-    put_centre(img, text("BATT", SMALL, INK), C + 97, C + 49)
-    put_centre(img, text("STEPS", SMALL, INK), C, C + 128)
-    return img
+    put_centre(img, text("BATT", LABEL, INK), C + 97, C + 49)
+    put_centre(img, text("STEPS", LABEL, INK), C, C + 128)
+    return img.crop(img.getbbox()), img.getbbox()[:2]
 
 
 def put_centre(img, sprite, x, y):
@@ -130,19 +138,25 @@ def put_centre(img, sprite, x, y):
 
 def calorie_fill():
     """The lit goal arc. The watch clips it to the share of the calorie goal reached."""
-    img = canvas(428, 428)
+    img = canvas(414, 414)
     d = ImageDraw.Draw(img)
     for i in range(10):
-        k = i / 9
-        color = (255, round(112 + (22 - 112) * k), 0)
-        sector(d, 187, 214, 60 + 12 * i + 1, 60 + 12 * i + 11, color, cx=214, cy=214)
+        sector(d, 182, 207, 60 + 12 * i + 1, 60 + 12 * i + 11, FULL, cx=207, cy=207)
     return shrink(img)
 
 
 def battery_fill():
     img = canvas(122, 122)
-    sector(ImageDraw.Draw(img), 43, 61, -135, 135, ORANGE, cx=61, cy=61)
+    sector(ImageDraw.Draw(img), 43, 61, -135, 135, FULL, cx=61, cy=61)
     return shrink(img)
+
+
+def percent_sign():
+    """Small, on the baseline of the digits, in a box as high as theirs."""
+    small = text("%", TINY, INK)
+    img = Image.new("RGBA", (small.width + 1, VALUE[0] + 4))
+    img.alpha_composite(small, (1, VALUE[0] - TINY[0]))
+    return img
 
 
 def hand(length, width, tail, color):
@@ -173,6 +187,12 @@ def cap(color):
 
 def meta(w=0, h=0, source=0, top=0):
     return struct.pack("<HH5B", w, h, 0, 0, 0, 0, 0) + bytes([source, 0]) + top.to_bytes(3, "little")
+
+
+def tint(node):
+    """Marks a widget's pictures as taking the colour chosen on the watch; ACCENT_SLOT until one is."""
+    m = node["meta"]
+    return {**node, "meta": m[:4] + bytes([ACCENT_SLOT, 0, 0, 4]) + m[8:]}
 
 
 def image(frames, x, y, source=0, w=None, auto=False):
@@ -217,22 +237,25 @@ def time_nodes(color, y):
 
 
 def screens():
-    mid = digits(MID, INK)
-    h = mid[0].height
-    percent = text("%", MID, INK)
+    value = digits(VALUE, INK)
+    h = value[0].height
+    percent = percent_sign()
+    words, at = labels()
     main = [
-        image(background(), 0, 0),
-        ring(calorie_fill(), C - 214, C - 214, CALORIES_PCT, 60, 180, 28),
-        ring(battery_fill(), C + 97 - 61, C - 61, BATTERY, -135, 135, 19),
-        row(C - 97 - 61, C + 18 - h // 2, 122, h, [number(mid, 3, 0, 0, HEART, auto=True)]),
+        image(Image.new("RGBA", (S, S), (0, 0, 0, 255)), 0, 0),
+        tint(image(tinted(), 0, 0)),
+        image(words, *at),
+        tint(ring(calorie_fill(), C - 207, C - 207, CALORIES_PCT, 60, 180, 26)),
+        tint(ring(battery_fill(), C + 97 - 61, C - 61, BATTERY, -135, 135, 19)),
+        row(C - 97 - 61, C + 18 - h // 2, 122, h, [number(value, 3, 0, 0, HEART, auto=True)]),
         row(C + 97 - 61, C + 2 - h // 2, 122, h,
-            [number(mid, 3, 0, 0, BATTERY_ALIAS, auto=True), image(percent, 0, 0, auto=True)]),
-        row(C - 61, C + 96 - h // 2, 122, h, [number(mid, 5, 0, 0, STEPS, auto=True)]),
+            [number(value, 3, 0, 0, BATTERY, auto=True), image(percent, 0, 0, auto=True)]),
+        row(C - 61, C + 96 - h // 2, 122, h, [number(value, 5, 0, 0, STEPS, auto=True)]),
         *time_nodes(INK, 117),
         hand_node(hand(100, 14, 38, WHITE), HOUR_HAND),
         hand_node(hand(174, 9, 0, WHITE), MINUTE_HAND),
-        hand_node(hand(228, 3, 38, ORANGE), SECOND_HAND),
-        image(cap(ORANGE), C - 10, C - 10),
+        tint(hand_node(hand(228, 3, 38, FULL), SECOND_HAND)),
+        tint(image(cap(FULL), C - 10, C - 10)),
     ]
     aod = [
         image(Image.new("RGBA", (S, S), (0, 0, 0, 255)), 0, 0),
@@ -300,7 +323,7 @@ def render(nodes, v):
 
 def values(hour, minute, second, day, bpm, battery, steps, kcal_pct):
     return {HOUR: hour, MINUTE: minute, HOUR_HAND: hour % 12 * 5 + minute / 12, MINUTE_HAND: minute + second / 60,
-            SECOND_HAND: second, WEEKDAY: day, HEART: bpm, BATTERY: battery, BATTERY_ALIAS: battery, STEPS: steps,
+            SECOND_HAND: second, WEEKDAY: day, HEART: bpm, BATTERY: battery, STEPS: steps,
             CALORIES_PCT: kcal_pct}
 
 
@@ -344,7 +367,8 @@ def build(name, main, aod, thumbnail):
                 x, y, w, h = n["frame"]
                 frame = struct.pack("<HHHHB", x, y, w, h, 2) + bytes(12)  # 2: centre along the row
                 return tlv(0x68, tlv(0x48, frame) + b"".join(node(c) for c in n["children"]))
-            cf = RGB565 if n["frames"][0].size == (S, S) else RGB565A
+            full = n["frames"][0].size == (S, S) and n["frames"][0].getextrema()[3][0] == 255
+            cf = RGB565 if full else RGB565A
             body = tlv(0x01, struct.pack("<hh", n["x"], n["y"]) + n["meta"] + ref(n["frames"], cf))
             if "fmt" in n:
                 body += tlv(0x40, bytes([n["fmt"]]))
