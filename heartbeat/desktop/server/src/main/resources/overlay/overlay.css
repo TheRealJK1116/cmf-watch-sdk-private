@@ -72,5 +72,32 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 .preset-compact #status { font-size: calc(10px * var(--scale)); }
 .preset-compact [data-state="live"] #status { display: none; }
 
+/* Geometry Dash look. Pusab is not shipped: heartbeat/get-gd-font.sh installs it. */
+#gd-heart { display: none; }
+.preset-gd #heart, .preset-gd #unit, .preset-gd [data-state="live"] #status { display: none; }
+.preset-gd #card { --font: "Pusab", system-ui, sans-serif; text-shadow: none; column-gap: calc(22px * var(--scale)); }
+.preset-gd #gd-heart { display: block; grid-area: heart; width: calc(100px * var(--scale)); }
+/* the element draws the black outline and ::after the fill on top, which works in older OBS browsers too */
+.preset-gd #bpm {
+  position: relative;
+  padding: 0 calc(6px * var(--scale));
+  font-size: calc(104px * var(--scale));
+  font-weight: 400;
+  color: #000;
+  -webkit-text-stroke: calc(11px * var(--scale)) #000;
+}
+.preset-gd #bpm::after {
+  content: attr(data-text);
+  position: absolute;
+  left: calc(6px * var(--scale));
+  top: 0;
+  color: var(--fg);
+  -webkit-text-stroke: 0;
+}
+.preset-gd [data-state="stale"] #bpm::after, .preset-gd [data-state="offline"] #bpm::after { color: #b9bdc4; }
+.preset-gd #status { font-size: calc(18px * var(--scale)); opacity: 1; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 2px 2px #000; }
+.preset-gd [data-state="live"] #gd-heart { animation: beat var(--beat) ease-in-out infinite; }
+.preset-gd [data-state="stale"] #gd-heart, .preset-gd [data-state="offline"] #gd-heart { filter: grayscale(1); }
+
 /* made-up readings are labelled in every preset */
 body #card.demo #status { display: block !important; visibility: visible !important; }

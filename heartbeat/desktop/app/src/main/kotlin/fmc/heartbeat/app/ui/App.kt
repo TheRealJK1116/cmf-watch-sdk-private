@@ -301,7 +301,7 @@ private fun Obs(companion: Companion) {
     val url = overlayUrl(port, preset, colour, scale, font, graph)
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((id, name) in listOf("minimal" to "Minimal", "hud" to "Gaming HUD", "medical" to "Medical", "compact" to "Compact corner")) {
+        for ((id, name) in listOf("minimal" to "Minimal", "hud" to "Gaming HUD", "medical" to "Medical", "compact" to "Compact corner", "gd" to "Geometry Dash")) {
             FilterChip(selected = preset == id, onClick = { preset = id }, label = { Text(name) })
         }
     }

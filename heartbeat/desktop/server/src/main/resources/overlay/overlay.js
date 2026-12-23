@@ -3,7 +3,7 @@
   const q = new URLSearchParams(location.search);
   const card = document.getElementById('card');
   const el = (id) => document.getElementById(id);
-  const preset = ['minimal', 'hud', 'medical', 'compact'].includes(q.get('preset')) ? q.get('preset') : 'minimal';
+  const preset = ['minimal', 'hud', 'medical', 'compact', 'gd'].includes(q.get('preset')) ? q.get('preset') : 'minimal';
   document.body.className = 'preset-' + preset;
 
   const colour = (v) => (/^([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v) ? '#' + v : CSS.supports('color', v) ? v : null);
@@ -34,6 +34,7 @@
     card.dataset.state = v.state;
     card.classList.toggle('demo', !!message && message.source === 'demo');
     el('bpm').textContent = v.bpm === null ? '--' : String(v.bpm);
+    el('bpm').dataset.text = el('bpm').textContent;
     el('status').textContent = v.status;
     // one beat of the animation per heartbeat
     if (v.bpm !== null) card.style.setProperty('--beat', (60 / v.bpm).toFixed(2) + 's');

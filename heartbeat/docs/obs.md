@@ -10,10 +10,20 @@
 The browser source needs a build of OBS with browser support. On Arch the official `obs-studio`
 package may not include it; check for a **Browser** entry in the sources list.
 
+## Geometry Dash style
+`preset=gd` shows a red heart and a white number with a black outline, on a clear background. It needs
+the Pusab font on the computer that runs OBS. Install it once, then restart OBS:
+
+```sh
+heartbeat/get-gd-font.sh
+```
+
+Without it the number falls back to the system font. Use `http://127.0.0.1:8765/overlay?preset=gd`.
+
 ## Options
 | Parameter | Values | Default |
 |---|---|---|
-| `preset` | `minimal`, `hud`, `medical`, `compact` | `minimal` |
+| `preset` | `minimal`, `hud`, `medical`, `compact`, `gd` | `minimal` |
 | `color`, `accent`, `bg` | hex without `#`, or a CSS colour name. `bg=00000000` is clear | preset |
 | `font` | an installed font's name | preset |
 | `scale` | 0.25 to 8 (enlarge the source size to match) | 1 |
