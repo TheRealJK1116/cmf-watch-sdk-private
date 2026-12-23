@@ -380,7 +380,7 @@ def main():
     face, aod = screens()
     sample = values(10, 10, 30, 2, 98, 80, 6543, 70)
     shot = render(face, sample)
-    data = build("Orange Dial", face, aod, shot.resize((270, 270), Image.LANCZOS).convert("RGBA"))
+    data = build("Ember", face, aod, shot.resize((270, 270), Image.LANCZOS).convert("RGBA"))
     (OUT / "dial.bin").write_bytes(data)
     shot.save(OUT / "preview.png")
     render(face, values(23, 59, 45, 6, 188, 100, 99999, 100)).save(OUT / "preview-full.png")

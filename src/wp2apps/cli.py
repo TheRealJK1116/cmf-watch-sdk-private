@@ -225,21 +225,26 @@ async def with_watch(args, action, resume: bool = False):
 
 
 def cmd_face(args):
-    data = args.file.read_bytes()
-    name = dial.face_name(data)
-    new, old = (0, args.remove) if args.remove else (dial.face_id(data), 0)
-
     def progress(sent, total):
         print(f"\r{sent * 100 // total}%", end="", file=sys.stderr, flush=True)
 
-    result = asyncio.run(with_watch(args, lambda s: dial.transfer(s, data, new, old, progress=progress)))
+    if args.list:
+        print(dial.describe(asyncio.run(with_watch(args, dial.faces))))
+        return
+    if args.file is None:
+        raise ValueError("give the watch face file, or --list")
+    data = args.file.read_bytes()
+    name = dial.face_name(data)
+    if args.remove:
+        result = asyncio.run(with_watch(args, lambda s: dial.transfer(s, data, 0, args.remove, progress=progress)))
+        print(file=sys.stderr)
+        if result != dial.OK:
+            raise ValueError(f"the watch answered {result:#x}")
+        print(json.dumps({"removed": args.remove}))
+        return
+    new = asyncio.run(with_watch(args, lambda s: dial.install(s, data, args.replace, progress)))
     print(file=sys.stderr)
-    if result == dial.NOT_ACTIVATED:
-        raise ValueError("the watch kept the file but did not add the face: all face places are used (remove one on "
-                         "the watch), or this exact face is already there")
-    if result != dial.OK:
-        raise ValueError(f"the watch answered {result:#x}")
-    print(json.dumps({"removed": old} if args.remove else {"face": name, "id": new}))
+    print(json.dumps({"face": name, "id": new}))
 
 
 def cmd_install(args):
@@ -529,7 +534,9 @@ def parser():
             sub.add_argument("package", type=Path)
             sub.add_argument("--slot", type=slot_arg)
         if name == "face":
-            sub.add_argument("file", type=Path)
+            sub.add_argument("file", type=Path, nargs="?")
+            sub.add_argument("--list", action="store_true", help="show the faces on the watch")
+            sub.add_argument("--replace", type=int, default=0, metavar="ID", help="delete this face to make room")
             sub.add_argument("--remove", type=int, metavar="ID", help="remove the face with this id instead")
         if name == "battery":
             sub.add_argument("--log", type=Path, help="append to this file, one file per measured mode")

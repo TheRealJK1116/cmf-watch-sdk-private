@@ -65,7 +65,45 @@ def test_upload_sends_the_whole_file():
 
 def test_the_committed_face_is_intact():
     data = FACE.read_bytes()
-    assert dial.face_name(data) == "Orange Dial"
+    assert dial.face_name(data) == "Ember"
     for bad in (data[:-1], data[:100] + bytes([data[100] ^ 1]) + data[101:]):
         with pytest.raises(ValueError):
             dial.face_name(bad)
+
+
+class Listed(Watch):
+    """A watch with a full list: answers the list, deletes, and refuses an append while six are listed."""
+
+    def __init__(self, session, size):
+        super().__init__(session, size)
+        self.ids, self.pending = [273, 274, 275, 276, 277, 280], None
+
+    async def write(self, uuid, data, response=True):
+        c2 = link.HEADER.unpack_from(data)[5]
+        if c2 == 0x9055:
+            body = bytes([1, 0, len(self.ids), 7]) + struct.pack(f"<{len(self.ids)}I", *self.ids)
+            return self.answer(0xA055, body)
+        if c2 == 0x9075:
+            _, old, new, size = struct.unpack("<BIII", link.decrypt(KEY, data[link.HEADER.size:]))
+            if not new:
+                self.ids.remove(old)
+            self.result = 0x0A if new and len(self.ids) >= 6 else 1
+            if self.result == 1 and new:
+                self.ids.append(new)
+            self.got, self.asks = bytearray(), [(0, size)]
+        await super().write(uuid, data, response)
+
+
+def test_a_full_watch_needs_a_face_to_replace():
+    data = FACE.read_bytes()
+
+    async def run():
+        s = link.Session()
+        s.key = KEY
+        s.gatt = watch = Listed(s, len(data))
+        with pytest.raises(ValueError, match="6 faces on the watch"):
+            await dial.install(s, data)
+        assert await dial.install(s, data, replace=274) == dial.face_id(data)
+        return watch.ids
+
+    assert asyncio.run(run()) == [273, 275, 276, 277, 280, dial.face_id(data)]

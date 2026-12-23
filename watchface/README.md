@@ -1,4 +1,4 @@
-# Orange Dial: a watch face for the CMF Watch Pro 2
+# Ember: a watch face for the CMF Watch Pro 2
 
 A watch face in the watch's own format, like the built-in ones: no app, no loader or firmware change, and the watch
 fills in every number itself. **Not yet tried on a watch.**
@@ -16,10 +16,19 @@ Close Nothing X on the phone (the watch takes one Bluetooth connection), then fr
 uv run --locked wp2apps face watchface/dial.bin --address <ADDRESS>
 ```
 
-It takes one of the watch's face places. If it says they are all used, remove a face on the watch first. Then pick
-**Orange Dial** (the newest one) the way you pick any face: long press the current face.
+The watch takes six faces, the built-in ones included, so it can be full although you never added one. See what is on
+it, then give up one you can spare:
 
-The command prints an `id`; `wp2apps face watchface/dial.bin --remove <id>` removes that face again.
+```bash
+uv run --locked wp2apps face --list --address <ADDRESS>
+uv run --locked wp2apps face watchface/dial.bin --replace <id> --address <ADDRESS>
+```
+
+`--replace` deletes that face, then adds this one. Choose an `added` face if there is one: you can download it again.
+A `built in` face leaves the list but its file stays on the watch; I know no way to put it back short of a factory
+reset. Pick **Ember** the way you pick any face: long press the current face.
+
+The install prints an `id`; `wp2apps face watchface/dial.bin --remove <id>` removes that face again.
 
 ## Change it
 
