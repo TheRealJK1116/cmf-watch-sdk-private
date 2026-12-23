@@ -1,12 +1,32 @@
+# FMC Heartbeat (heartbeat/): the watch app, the desktop companion and its tests.
 name: heartbeat
 on:
   push:
     branches: ['arena/**']
+    paths: ['heartbeat/**', 'sdk/**', '.github/workflows/heartbeat-ci.yml']
   pull_request:
-    paths: ['heartbeat/**', '.github/workflows/heartbeat-ci.yml']
+    paths: ['heartbeat/**', 'sdk/examples/fmc-heartbeat/**', '.github/workflows/heartbeat-ci.yml']
   workflow_dispatch:
 jobs:
-  probe:
-    runs-on: ubuntu-latest
+  watch:
+    runs-on: ubuntu-24.04
     steps:
-      - run: echo "::notice::actions run on this fork"
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: toolchain
+        run: |
+          rustup target add thumbv7em-none-eabi
+          sudo apt-get install -y -q llvm >/dev/null
+          heartbeat/ci/run.sh cargo install resvg --locked
+      - name: unit tests
+        working-directory: sdk
+        run: ../heartbeat/ci/run.sh cargo test -p fmc-heartbeat --target x86_64-unknown-linux-gnu
+      - name: build package
+        run: |
+          heartbeat/ci/run.sh scripts/build-app fmc-heartbeat 0.1.0
+          heartbeat/ci/run.sh uv run --locked wp2apps info target/fmc-heartbeat.wp2app
+          echo "::notice title=watch package::$(uv run --locked wp2apps info target/fmc-heartbeat.wp2app | tr '\n' ' ')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fmc-heartbeat-watch-app
+          path: target/fmc-heartbeat.wp2app
