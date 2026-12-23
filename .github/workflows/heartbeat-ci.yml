@@ -23,7 +23,7 @@ jobs:
         run: ../heartbeat/ci/run.sh cargo test -p fmc-heartbeat --target x86_64-unknown-linux-gnu
       - name: build package
         run: |
-          heartbeat/ci/run.sh scripts/build-app fmc-heartbeat 0.1.0
+          heartbeat/ci/run.sh scripts/build-app fmc-heartbeat 1
           heartbeat/ci/run.sh uv run --locked wp2apps info target/fmc-heartbeat.wp2app
           echo "::notice title=watch package::$(uv run --locked wp2apps info target/fmc-heartbeat.wp2app | tr '\n' ' ')"
       - uses: actions/upload-artifact@v4
