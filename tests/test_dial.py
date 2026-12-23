@@ -71,8 +71,8 @@ def test_the_committed_face_is_intact():
             dial.face_name(bad)
 
 
-def test_the_committed_flux_face_is_intact():
-    assert dial.face_name(FACE.with_name("flux.bin").read_bytes()) == "Flux"
+def test_the_committed_contour_face_is_intact():
+    assert dial.face_name(FACE.with_name("contour.bin").read_bytes()) == "Contour"
 
 
 class Listed(Watch):

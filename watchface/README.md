@@ -50,22 +50,22 @@ renderer. The upload is `src/wp2apps/dial.py`, after cmf-watch-utils' `wf-flash`
 
 ---
 
-# Flux
+# Contour
 
-Hours over minutes in large interlocking numerals. A boundary climbs the round screen one step a second, filling it
-with the colour. The numerals are black with a rim of that colour: above the boundary the rim draws them on a faint
-wash, below it they stand out black. After Apple's Flux face.
+Hours in solid condensed numerals, minutes in three-line numerals laid over them (in the manner of the 1968 Mexico
+Olympics lettering), and the date. Traced from a photo of a Galaxy Watch face.
 
-![Flux at four moments](flux-preview-seconds.png)
+![Contour at four times, and always-on](contour-preview-times.png)
 
 ```bash
-uv run --locked wp2apps face watchface/flux.bin --address <ADDRESS>
+uv run --locked wp2apps face watchface/contour.bin --address <ADDRESS>
 ```
 
-Change the colour in the face editor (long press the face, gear, **Colour**). The always-on screen shows the numerals
-only. 68 layers; a second adds one 8 px strip and replaces nothing.
+The disc is white; change it in the face editor (long press the face, gear, **Colour**). The always-on screen shows the
+numerals only, in that colour on black.
 
-The stock firmware puts a layer that is hidden when the face opens beneath every layer visible then, and leaves it
-there (read from `FUN_100dd5ac` in cmf-watch-utils' decompilation). So the black numerals are never hidden, and are
-drawn last; only layers of the one colour come and go. Earlier builds relied on the order of hidden layers and broke on
-a real watch; this one is not yet tried there. `flux.py` builds it (needs Pillow and lz4).
+Every layer is always on screen and only picks a picture by a digit, the month or the day, as Ember does. Not yet tried
+on a watch. `contour.py` builds it (needs Pillow, lz4 and Roboto Bold for the date, npm `@fontsource/roboto`, SIL OFL
+1.1); the numerals are drawn by the script.
+
+![The numerals](contour-digits.png)

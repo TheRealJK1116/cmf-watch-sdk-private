@@ -16,6 +16,8 @@ import lz4.block
 from PIL import Image, ImageDraw, ImageFont
 
 FONT = str(Path(sys.argv[1]) / "inter-latin-500-normal.woff") if len(sys.argv) > 1 else ""
+if not Path(FONT).is_file():
+    FONT = ""  # imported by another face, whose arguments these are
 OUT = Path(__file__).parent
 S, C, SS = 466, 233, 4
 
