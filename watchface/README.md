@@ -47,3 +47,19 @@ python watchface/build.py <dir with inter-latin-500-normal.woff>    # needs Pill
 The lettering is Inter Medium (SIL OFL 1.1). The file format was reverse-engineered by others: fmc
 (`docs/cmf-protocol.md`) and cmf-watch-utils. The file was checked with fmc's parser, its safety gate and its
 renderer. The upload is `src/wp2apps/dial.py`, after cmf-watch-utils' `wf-flash`.
+
+---
+
+# Flux
+
+Hours over minutes in large numerals, and a colour that climbs the screen over each minute, turning the numerals dark
+where it has passed. After Apple's Flux face, redrawn for a round screen. **Not yet tried on a watch.**
+
+![Flux at four moments](flux-preview-seconds.png)
+
+```bash
+uv run --locked wp2apps face watchface/flux.bin --address <ADDRESS>
+```
+
+The colour moves every 2 seconds. It starts grey; change it in the face editor (long press the face, gear,
+**Colour**). The always-on screen shows grey numerals only. `flux.py` builds it (needs Pillow and lz4).

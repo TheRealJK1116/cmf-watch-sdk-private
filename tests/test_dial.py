@@ -71,6 +71,10 @@ def test_the_committed_face_is_intact():
             dial.face_name(bad)
 
 
+def test_the_committed_flux_face_is_intact():
+    assert dial.face_name(FACE.with_name("flux.bin").read_bytes()) == "Flux"
+
+
 class Listed(Watch):
     """A watch with a full list: answers the list, deletes, and refuses an append while six are listed."""
 

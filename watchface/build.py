@@ -15,7 +15,7 @@ from pathlib import Path
 import lz4.block
 from PIL import Image, ImageDraw, ImageFont
 
-FONT = str(Path(sys.argv[1]) / "inter-latin-500-normal.woff")
+FONT = str(Path(sys.argv[1]) / "inter-latin-500-normal.woff") if len(sys.argv) > 1 else ""
 OUT = Path(__file__).parent
 S, C, SS = 466, 233, 4
 
@@ -67,7 +67,7 @@ def font(cap):
         size += 1
 
 
-BIG, VALUE, SMALL, LABEL, TINY = [(cap, font(cap)) for cap in (30, 21, 17, 15, 13)]
+BIG, VALUE, SMALL, LABEL, TINY = [(cap, font(cap) if FONT else None) for cap in (30, 21, 17, 15, 13)]
 
 
 def text(s, style, color, track=2, width=None):
@@ -343,6 +343,15 @@ def tlv(tag, value):
     return struct.pack("<BH", tag, len(value)) + value
 
 
+def when(node):
+    """A visibility condition (tag 0x02): the widget shows while every (source, op, value) holds."""
+    conditions = node.get("when")
+    if not conditions:
+        return b""
+    return tlv(0x02, bytes([len(conditions)]) + b"".join(
+        bytes([source, op]) + value.to_bytes(3, "little") for source, op, value in conditions))
+
+
 def build(name, main, aod, thumbnail):
     resources, placed = [], {}
 
@@ -366,10 +375,10 @@ def build(name, main, aod, thumbnail):
             if n["tag"] == 0x68:
                 x, y, w, h = n["frame"]
                 frame = struct.pack("<HHHHB", x, y, w, h, 2) + bytes(12)  # 2: centre along the row
-                return tlv(0x68, tlv(0x48, frame) + b"".join(node(c) for c in n["children"]))
+                return tlv(0x68, tlv(0x48, frame) + when(n) + b"".join(node(c) for c in n["children"]))
             full = n["frames"][0].size == (S, S) and n["frames"][0].getextrema()[3][0] == 255
             cf = RGB565 if full else RGB565A
-            body = tlv(0x01, struct.pack("<hh", n["x"], n["y"]) + n["meta"] + ref(n["frames"], cf))
+            body = tlv(0x01, struct.pack("<hh", n["x"], n["y"]) + n["meta"] + ref(n["frames"], cf)) + when(n)
             if "fmt" in n:
                 body += tlv(0x40, bytes([n["fmt"]]))
             if "pivot" in n:
@@ -413,4 +422,5 @@ def main():
     print(f"dial.bin {len(data)} bytes")
 
 
-main()
+if __name__ == "__main__":
+    main()
