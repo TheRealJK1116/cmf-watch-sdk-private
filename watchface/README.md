@@ -1,7 +1,7 @@
 # Ember: a watch face for the CMF Watch Pro 2
 
 A watch face in the watch's own format, like the built-in ones: no app, no loader or firmware change, and the watch
-fills in every number itself. **Not yet tried on a watch.**
+fills in every number itself. An earlier version runs on a real watch; this one is not yet tried there.
 
 ![Preview](preview.png)
 
