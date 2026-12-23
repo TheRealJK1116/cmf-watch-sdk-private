@@ -62,6 +62,7 @@ uv run --locked wp2apps face watchface/flux.bin --address <ADDRESS>
 ```
 
 Change the colour in the face editor (long press the face, gear, **Colour**). The always-on screen shows the numerals
-only. An earlier version ran on a real watch; this one is not yet tried there. Its pictures are shapes the watch paints
-(4-bit alpha), and it has about 160 layers, more than the stock faces looked at (up to 87). `flux.py` builds it (needs
-Pillow and lz4).
+only. The background is one picture per second, so the watch paints the colour once; the black numerals below the edge
+are slices with conditions on the seconds. A first build that stacked strips of colour lagged a real watch; this one is
+not yet tried there. It has about 100 layers, more than the stock faces looked at (up to 87). `flux.py` builds it
+(needs Pillow and lz4).

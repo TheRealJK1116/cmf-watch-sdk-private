@@ -6,8 +6,8 @@ Run: python watchface/flux.py   (needs Pillow and lz4)
 Above the edge: numerals in the colour on a faint wash of it. Below: the colour, numerals black. The colour is the one
 chosen in the watch's face editor; every picture is only a shape (4-bit alpha) that the watch paints.
 
-The format cannot move an edge, so the colour is one strip per second, each with a visibility condition on the
-seconds, and each strip carries its own slice of the black numerals. Everything is cut to the round screen."""
+The format cannot move an edge, so the background is a picture for each second, and the black numerals are slices
+with a visibility condition on the seconds. Everything is cut to the round screen."""
 
 from PIL import Image, ImageDraw
 
@@ -117,14 +117,6 @@ def screens():
     def numerals():
         return [image(glyphs[i], x, y, source) for i, (source, x, y, *_) in enumerate(PLACES)]
 
-    def strip(top, height):
-        """The part of the round screen in this row range, as a shape of its own."""
-        a, b = max(top, 0), top + height
-        part = disc.crop((0, a, S, b))
-        left, _, right, _ = part.getbbox()
-        left, right = left & ~1, right + 1 & ~1
-        return paint(image(part.crop((left, 0, right, b - a)), left, a))
-
     def black_numerals(top, height):
         for i, (source, x, y, w, h, _) in enumerate(PLACES):
             a, b = max(top, y), min(top + height, y + h)
@@ -133,13 +125,22 @@ def screens():
                     slices[i, a - y, b - y] = [g.crop((0, a - y, w, b - y)) for g in glyphs[i]]
                 yield paint(image(slices[i, a - y, b - y], x, a, source), (0, 0, 0))
 
-    def band(top, height, conditions):
-        for node in [strip(top, height), *black_numerals(top, height)]:
-            main.append({**node, "when": conditions})
+    def filled(second):
+        """The round screen with the colour up to this second's edge and the wash above it, as one shape."""
+        edge = max(S - BAND * second, 0)
+        shape = disc.point(lambda v: v * WASH // 255)
+        shape.paste(disc.crop((0, edge, S, S)), (0, edge))
+        return shape
 
-    main = [paint(image(disc, 0, 0), (0, 0, 0)), paint(image(disc.point(lambda v: v * WASH // 255), 0, 0)),
-            *(paint(n) for n in numerals())]
-    # Seconds come as two digits. Once a ten is complete, one block of 10 strips' height covers it ...
+    def band(top, height, conditions):
+        main.extend({**node, "when": conditions} for node in black_numerals(top, height))
+
+    # The background is one picture per second, so the watch paints the colour once. A picture is picked by one digit,
+    # the ones; six widgets, one per ten, cover the minute.
+    main = [{**paint(image([filled(10 * ten + one) for one in range(10)], 0, 0, SEC_ONES)),
+             "when": [(SEC_TENS, EQ, ten)]} for ten in range(6)]
+    main += [paint(n) for n in numerals()]
+    # Black numerals below the edge. Once a ten is complete, one block of 10 strips' height covers it ...
     for ten in range(1, 6):
         band(S - 10 * BAND * ten, 10 * BAND, [(SEC_TENS, GTE, ten)])
     # ... and the strips of the running ten come one by one.
@@ -147,7 +148,7 @@ def screens():
         for one in range(1, 10):
             band(S - BAND * (10 * ten + one), BAND, [(SEC_TENS, GTE, ten), (SEC_TENS, LTE, ten), (SEC_ONES, GTE, one)])
 
-    aod = [paint(image(disc, 0, 0), (0, 0, 0)), *(paint(n) for n in numerals())]
+    aod = [paint(n) for n in numerals()]
     return main, aod
 
 
