@@ -14,7 +14,7 @@ import zlib
 
 from bleak.exc import BleakError
 
-from . import blegatt, build, channel, firmware, h4, icon, install, link, package, paths
+from . import blegatt, build, channel, dial, firmware, h4, icon, install, link, package, paths
 
 
 def cmd_pack(args):
@@ -222,6 +222,24 @@ async def with_watch(args, action, resume: bool = False):
         if resume:
             cache_key(target, session.key)
         return await action(session)
+
+
+def cmd_face(args):
+    data = args.file.read_bytes()
+    name = dial.face_name(data)
+    new, old = (0, args.remove) if args.remove else (dial.face_id(data), 0)
+
+    def progress(sent, total):
+        print(f"\r{sent * 100 // total}%", end="", file=sys.stderr, flush=True)
+
+    result = asyncio.run(with_watch(args, lambda s: dial.transfer(s, data, new, old, progress=progress)))
+    print(file=sys.stderr)
+    if result == dial.NOT_ACTIVATED:
+        raise ValueError("the watch kept the file but did not add the face: all face places are used (remove one on "
+                         "the watch), or this exact face is already there")
+    if result != dial.OK:
+        raise ValueError(f"the watch answered {result:#x}")
+    print(json.dumps({"removed": old} if args.remove else {"face": name, "id": new}))
 
 
 def cmd_install(args):
@@ -495,6 +513,7 @@ def parser():
     nor.add_argument("--output", type=Path, required=True)
     nor.set_defaults(handler=cmd_nor)
     for name, handler, help_ in (("install", cmd_install, "Install a package over BLE"),
+                                 ("face", cmd_face, "Install a stock watch face file (.bin) over BLE"),
                                  ("remove", cmd_remove, "Delete a slot and its app data"),
                                  ("list", cmd_list, "List installed packages"),
                                  ("battery", cmd_battery, "The cell's voltage and charge; with --log also the drain "
@@ -509,6 +528,9 @@ def parser():
         if name == "install":
             sub.add_argument("package", type=Path)
             sub.add_argument("--slot", type=slot_arg)
+        if name == "face":
+            sub.add_argument("file", type=Path)
+            sub.add_argument("--remove", type=int, metavar="ID", help="remove the face with this id instead")
         if name == "battery":
             sub.add_argument("--log", type=Path, help="append to this file, one file per measured mode")
         if name == "remove":

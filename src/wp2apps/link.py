@@ -115,7 +115,8 @@ class Session:
         await self.gatt.subscribe(CMD_N, lambda data: [self._route(f) for f in self.parser.feed(data)])
         await self.gatt.subscribe(SHELL_N, self.shell.put_nowait)
         # the stock app treats the third subscription as "phone ready"; the shell is silent before it
-        await self.gatt.subscribe(DATA_N, lambda data: None)
+        data_parser = Parser()  # watch face upload replies come here (dial.py)
+        await self.gatt.subscribe(DATA_N, lambda data: [self._route(f) for f in data_parser.feed(data)])
         await asyncio.sleep(0.6)
 
     def _route(self, f) -> None:

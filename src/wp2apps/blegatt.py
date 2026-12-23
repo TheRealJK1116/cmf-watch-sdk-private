@@ -23,6 +23,10 @@ class Gatt:
             response = True
         await self.client.write_gatt_char(uuid, data, response=response)
 
+    async def stream(self, uuid: str, data: bytes) -> None:
+        # watch face data: always without response, as cmf-watch-utils sends it
+        await self.client.write_gatt_char(uuid, data, response=False)
+
     async def subscribe(self, uuid: str, callback) -> None:
         # bleak picks notify or indicate from the characteristic's properties
         await self.client.start_notify(uuid, lambda _sender, data: callback(bytes(data)))
