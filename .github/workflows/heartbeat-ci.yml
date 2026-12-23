@@ -1,0 +1,12 @@
+name: heartbeat
+on:
+  push:
+    branches: ['arena/**']
+  pull_request:
+    paths: ['heartbeat/**', '.github/workflows/heartbeat-ci.yml']
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "::notice::actions run on this fork"
