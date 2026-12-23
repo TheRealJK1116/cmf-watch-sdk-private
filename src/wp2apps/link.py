@@ -19,6 +19,7 @@ CMD_N = "0000fff1-0000-1000-8000-00805f9b34fb"
 SYSTEM = 0xFFFF
 # watch→phone frames in the clear declare a length with the CRC but omit it
 PLAIN_REPLIES = frozenset({0x0048})
+UPLOAD_REPLIES = frozenset({0x0052, 0xA075, 0xA064, 0xA065})
 PHONE = b"\xa5CMF Watch Pro 2"
 ZERO_KEY = bytes(16)
 
@@ -115,8 +116,9 @@ class Session:
         await self.gatt.subscribe(CMD_N, lambda data: [self._route(f) for f in self.parser.feed(data)])
         await self.gatt.subscribe(SHELL_N, self.shell.put_nowait)
         # the stock app treats the third subscription as "phone ready"; the shell is silent before it
-        data_parser = Parser()  # watch face upload replies come here (dial.py)
-        await self.gatt.subscribe(DATA_N, lambda data: [self._route(f) for f in data_parser.feed(data)])
+        data_parser = Parser()  # watch face upload replies (dial.py); everything else from here is dropped, as before
+        await self.gatt.subscribe(DATA_N, lambda data: [self._route(f) for f in data_parser.feed(data)
+                                                        if f[1] in UPLOAD_REPLIES])
         await asyncio.sleep(0.6)
 
     def _route(self, f) -> None:

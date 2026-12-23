@@ -124,6 +124,10 @@ async def transfer(s, data: bytes, new_id: int, old_id: int = 0, timeout: float 
     _, body = await reply(0xA075)
     if body[:1] != b"\x01":
         raise ValueError(f"the watch refused the face ({body.hex()}): are all its face places used?")
+    # The watch sends each reply on both notify characteristics. Answering a chunk request twice corrupts the file (the
+    # watch takes the repeat for the next part), so a repeat that is already waiting when a chunk has gone out is
+    # dropped. The watch's own retry of a lost chunk comes seconds later and is answered.
+    clock, sent_request, sent_at = asyncio.get_running_loop().time, None, 0.0
     while True:
         c2, body = await reply(0xA064, 0xA065)
         if c2 == 0xA065:
@@ -132,8 +136,11 @@ async def transfer(s, data: bytes, new_id: int, old_id: int = 0, timeout: float 
         offset, length = struct.unpack_from(">II", body)
         if not length or offset + length > len(data):
             raise ValueError(f"the watch asked for bytes {offset}+{length} of {len(data)}")
+        if (offset, length) == sent_request and clock() - sent_at < 1.0:
+            continue
         for part in chunk_frames(data[offset:offset + length]):
             await send(DATA_W, part)
             await asyncio.sleep(0.001)
+        sent_request, sent_at = (offset, length), clock()
         if progress:
             progress(offset + length, len(data))

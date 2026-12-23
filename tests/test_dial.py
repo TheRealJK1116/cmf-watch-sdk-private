@@ -107,3 +107,24 @@ def test_a_full_watch_needs_a_face_to_replace():
         return watch.ids
 
     assert asyncio.run(run()) == [273, 275, 276, 277, 280, dial.face_id(data)]
+
+
+class Twice(Watch):
+    """As the real watch does (2026-12-23 trace): every reply arrives twice, once per notify characteristic."""
+
+    def answer(self, c2, payload):
+        super().answer(c2, payload)
+        super().answer(c2, payload)
+
+
+def test_a_reply_that_arrives_twice_is_answered_once():
+    data = FACE.read_bytes()
+
+    async def run():
+        s = link.Session()
+        s.key = KEY
+        s.gatt = watch = Twice(s, len(data))
+        return await dial.transfer(s, data, dial.face_id(data), timeout=2), watch
+
+    result, watch = asyncio.run(run())
+    assert result == dial.OK and bytes(watch.got) == data
