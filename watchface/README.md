@@ -52,8 +52,8 @@ renderer. The upload is `src/wp2apps/dial.py`, after cmf-watch-utils' `wf-flash`
 
 # Flux
 
-Hours over minutes in large interlocking numerals. A boundary climbs the round screen one step a second: above it the
-numerals are in your colour on a faint wash of it, below it they are black on the full colour. After Apple's Flux face.
+Hours over minutes in large interlocking numerals. A boundary climbs the round screen one step a second: the colour is
+faint above it and stronger below it, with the numerals in full colour throughout. After Apple's Flux face.
 
 ![Flux at four moments](flux-preview-seconds.png)
 
@@ -62,7 +62,9 @@ uv run --locked wp2apps face watchface/flux.bin --address <ADDRESS>
 ```
 
 Change the colour in the face editor (long press the face, gear, **Colour**). The always-on screen shows the numerals
-only. There is a background picture for each ten seconds and one 8 px strip per second over it; the black numerals
-below the edge are slices with conditions on the seconds. Two earlier builds failed on a real watch: stacked full-screen
-layers lagged, and sixty full-screen pictures picked by the seconds did not show. This one is not yet tried there. It has
-about 160 layers, more than the stock faces looked at (up to 87). `flux.py` builds it (needs Pillow and lz4).
+only. 64 layers; a second adds one 8 px strip and replaces nothing.
+
+Unlike Apple's face the numerals do not turn black below the boundary. The stock firmware puts a layer that is hidden
+when the face opens beneath every layer visible then, and leaves it there, so black layers cannot be kept on top. This
+was read from its code (`FUN_100dd5ac` in cmf-watch-utils' decompilation) and explains the black screens of earlier
+builds; this build is not yet tried on a watch. `flux.py` builds it (needs Pillow and lz4).
