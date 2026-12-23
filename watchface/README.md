@@ -25,8 +25,8 @@ uv run --locked wp2apps face watchface/dial.bin --replace <id> --address <ADDRES
 ```
 
 `--replace` deletes that face, then adds this one. Choose an `added` face if there is one: you can download it again.
-A `built in` face leaves the list but its file stays on the watch; I know no way to put it back short of a factory
-reset. Pick **Ember** the way you pick any face: long press the current face.
+A `built in` face stays on the watch's storage; according to FMC (another companion app) Nothing X can put it back.
+Pick **Ember** the way you pick any face: long press the current face.
 
 The install prints an `id`; `wp2apps face watchface/dial.bin --remove <id>` removes that face again.
 
