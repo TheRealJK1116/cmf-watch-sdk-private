@@ -3,26 +3,31 @@ colour that climbs the screen with the seconds, turning the numerals dark where 
 
 Run: python watchface/flux.py   (needs Pillow and lz4)
 
-The watch's format cannot move an edge, so the colour is BANDS horizontal strips, each with a visibility condition on
-the seconds, and each strip carries its own slice of the dark numerals. The colour is the one chosen in the watch's
-face editor; it starts as the watch's grey, as in the original."""
+Above the edge: numerals in the colour on a faint wash of it. Below: the colour, numerals black. The colour is the one
+chosen in the watch's face editor; every picture is only a shape (4-bit alpha) that the watch paints.
+
+The format cannot move an edge, so the colour is one strip per second, each with a visibility condition on the
+seconds, and each strip carries its own slice of the black numerals. Everything is cut to the round screen."""
 
 from PIL import Image, ImageDraw
 
-from build import C, OUT, S, SS, build, canvas, image, number, row, shrink
+from build import C, OUT, S, SS, build, canvas, image, shrink
 
-SEC_TENS, SEC_ONES, HOUR, MINUTE = 0x10, 0x11, 0x01, 0x0B
+SEC_TENS, SEC_ONES = 0x10, 0x11
+HOUR_TENS, HOUR_ONES, MINUTE_TENS, MINUTE_ONES = 0x05, 0x06, 0x0C, 0x0D
 EQ, GTE, LTE = 1, 5, 6
-FILL = (90, 89, 90)  # the watch's colour 3, grey (0x5ACB, fw/wp2-core/src/accent.rs)
-FILL_SLOT = 3
-STEP = 2  # seconds per band
-BANDS, BAND = 60 // STEP, 16  # 30 strips of 16 px
+ACCENT_SLOT, ACCENT = 1, (255, 65, 8)  # the watch's colour 1, its own orange (fw/wp2-core/src/accent.rs)
+WASH = 68  # how strong the colour is above the edge, of 255
+BAND = 8  # one second: 59 strips of 8 px reach the top
 
-# numerals: a W x H cell, THICK strokes, corners of radius R; CELL adds the space between the two columns
-W, H, THICK, R = 132, 170, 33, 40
-CELL = W + 16
-TOPS = (52, 244)  # hour row, minute row; 192 = 12 bands apart, so both rows cut into the same slices
-LEFT = C - CELL
+# the numerals interlock: tall, short over short, tall; the right column is the wide one
+TALL, SHORT, GAP = 200, 152, 10
+NARROW, WIDE = 106, 158
+LEFT, RIGHT, TOP = C - 138, C - 138 + NARROW + 12, C - 181
+# source, x, y, width, height, how many numerals the source can show
+PLACES = ((HOUR_TENS, LEFT, TOP, NARROW, TALL, 3), (HOUR_ONES, RIGHT, TOP, WIDE, SHORT, 10),
+          (MINUTE_TENS, LEFT, TOP + TALL + GAP, NARROW, SHORT, 6), (MINUTE_ONES, RIGHT, TOP + SHORT + GAP, WIDE, TALL, 10))
+THICK, R = 34, 40
 
 
 def path(points):
@@ -43,13 +48,15 @@ def path(points):
     return out
 
 
-def glyph(digit, color):
-    """One numeral, centred in its cell."""
-    img = canvas(W, H)
+def glyph(digit, w, h):
+    """One numeral, filling a w x h box: its shape as an alpha mask."""
+    img = canvas(w, h)
     d = ImageDraw.Draw(img)
-    x0, x1, y0, y1, ym = THICK / 2, W - THICK / 2, THICK / 2, H - THICK / 2, H / 2
+    color = (255, 255, 255, 255)
+    x0, x1, y0, y1, ym = THICK / 2, w - THICK / 2, THICK / 2, h - THICK / 2, h / 2
 
     def box(a, b, c, e, radius):
+        radius = min(radius, (c - a) / 2, (e - b) / 2)
         d.rounded_rectangle((a * SS, b * SS, c * SS - 1, e * SS - 1), radius * SS, outline=color, width=THICK * SS)
 
     def line(*points):
@@ -59,125 +66,103 @@ def glyph(digit, color):
         for x, y in dense[1:-1]:  # round off the joins between the segments
             d.ellipse((x - r, y - r, x + r, y + r), fill=color)
 
-    # open ends run to the cell's edge
-    left, right = 0, W
+    def bar(a, b, c, e):
+        d.rectangle((a * SS, b * SS, c * SS - 1, e * SS - 1), fill=color)
+
     if digit == 0:
-        box(0, 0, W, H, R)
-    elif digit == 1:
-        stem = W * 0.70
-        d.rectangle(((stem - THICK / 2) * SS, 0, (stem + THICK / 2) * SS, H * SS), fill=color)
-        d.polygon([(x * SS, y * SS) for x, y in ((stem, 0), (W * 0.06, 34), (W * 0.06, 70), (stem, 37))], fill=color)
+        box(0, 0, w, h, R)
+    elif digit == 1:  # against the right edge, so it stands next to its neighbour
+        stem = w - THICK / 2
+        bar(w - THICK, 0, w, h)
+        d.polygon([(x * SS, y * SS) for x, y in ((stem, 0), (0, 36), (0, 74), (stem, 39))], fill=color)
     elif digit == 2:
-        line((left, y0), (x1, y0), (x1, ym), (x0, ym), (x0, y1), (right, y1))
+        line((0, y0), (x1, y0), (x1, ym), (x0, ym), (x0, y1), (w, y1))
     elif digit == 3:
-        line((left, y0), (x1, y0), (x1, ym), (W * 0.22, ym))
-        line((W * 0.22, ym), (x1, ym), (x1, y1), (left, y1))
+        line((0, y0), (x1, y0), (x1, ym), (w * 0.22, ym))
+        line((w * 0.22, ym), (x1, ym), (x1, y1), (0, y1))
     elif digit == 4:
-        cross = H * 0.68
-        line((x0, 0), (x0, cross), (W, cross))
-        d.rectangle(((W - THICK) * SS, 0, W * SS, H * SS), fill=color)
+        line((x0, 0), (x0, h * 0.66), (w, h * 0.66))
+        bar(w - THICK, 0, w, h)
     elif digit == 5:
-        line((right, y0), (x0, y0), (x0, ym), (x1, ym), (x1, y1), (left, y1))
+        line((w, y0), (x0, y0), (x0, ym), (x1, ym), (x1, y1), (0, y1))
     elif digit in (6, 9):
-        line((right, y0), (x0, y0), (x0, y1), (x1, y1), (x1, ym), (x0, ym))
+        line((w, y0), (x0, y0), (x0, y1), (x1, y1), (x1, ym), (x0, ym))
     elif digit == 7:
-        line((left, y0), (x1, y0), (x1, H * 0.30), (W * 0.38, H))
+        line((0, y0), (x1, y0), (x1, h * 0.30), (w * 0.36, h))
     elif digit == 8:
-        box(0, 0, W, ym + THICK / 2, R - 6)
-        box(0, ym - THICK / 2, W, H, R - 6)
-    img = shrink(img)
-    if digit == 9:
-        img = img.rotate(180)
-    cell = Image.new("RGBA", (CELL, H))
-    cell.alpha_composite(img, ((CELL - W) // 2, 0))
-    return cell
+        box(0, 0, w, ym + THICK / 2, R - 6)
+        box(0, ym - THICK / 2, w, h, R - 6)
+    img = shrink(img).getchannel("A")
+    return img.rotate(180) if digit == 9 else img
 
 
-def digits(color):
-    return [glyph(d, color) for d in range(10)]
-
-
-def time(glyphs, top, source):
-    return row(LEFT, top, 2 * CELL, glyphs[0].height, [number(glyphs, 2, 0, 0, source, pad=True, auto=True)])
-
-
-def tint(node):
+def paint(node, color=None, level=None):
+    """What the watch paints a shape with: the chosen colour, or (`color`) a fixed one."""
     m = node["meta"]
-    return {**node, "meta": m[:4] + bytes([FILL_SLOT, 0, 0, 4]) + m[8:]}
+    how = bytes([*color, 1, 255]) if color else bytes([ACCENT_SLOT, 0, 0, 4, 0])
+    return {**node, "meta": m[:4] + how + m[9:], "color": color}
 
 
-def band_top(k):
-    return S - BAND * k
+def circle():
+    img = Image.new("L", (S * SS, S * SS))
+    ImageDraw.Draw(img).ellipse((0, 0, S * SS - 1, S * SS - 1), fill=255)
+    return img.resize((S, S), Image.LANCZOS)
 
 
 def screens():
-    white, black = digits((255, 255, 255, 255)), digits((0, 0, 0, 255))
+    disc = circle()
+    glyphs = [[glyph(d, w, h) for d in range(count)] for _, _, _, w, h, count in PLACES]
     slices = {}
 
-    def dark_digits(k):
-        """The dark numerals inside band `k` (1 is the lowest)."""
-        top = band_top(k)
-        for row_top, source in zip(TOPS, (HOUR, MINUTE)):
-            a, b = max(top, row_top), min(top + BAND, row_top + H)
+    def numerals():
+        return [image(glyphs[i], x, y, source) for i, (source, x, y, *_) in enumerate(PLACES)]
+
+    def strip(top, height):
+        """The part of the round screen in this row range, as a shape of its own."""
+        a, b = max(top, 0), top + height
+        part = disc.crop((0, a, S, b))
+        left, _, right, _ = part.getbbox()
+        left, right = left & ~1, right + 1 & ~1
+        return paint(image(part.crop((left, 0, right, b - a)), left, a))
+
+    def black_numerals(top, height):
+        for i, (source, x, y, w, h, _) in enumerate(PLACES):
+            a, b = max(top, y), min(top + height, y + h)
             if a < b:
-                cut = (a - row_top, b - row_top)
-                if cut not in slices:
-                    slices[cut] = [g.crop((0, cut[0], CELL, cut[1])) for g in black]
-                yield time(slices[cut], a, source)
+                if (i, a - y, b - y) not in slices:
+                    slices[i, a - y, b - y] = [g.crop((0, a - y, w, b - y)) for g in glyphs[i]]
+                yield paint(image(slices[i, a - y, b - y], x, a, source), (0, 0, 0))
 
-    strip = Image.new("RGBA", (S, BAND), FILL + (255,))
-    block = Image.new("RGBA", (S, BAND * 5), FILL + (255,))
-    main = [image(Image.new("RGBA", (S, S), (0, 0, 0, 255)), 0, 0), time(white, TOPS[0], HOUR),
-            time(white, TOPS[1], MINUTE)]
+    def band(top, height, conditions):
+        for node in [strip(top, height), *black_numerals(top, height)]:
+            main.append({**node, "when": conditions})
 
-    def add(node, conditions):
-        main.append({**node, "when": conditions})
-
-    # Seconds come as two digits. Once a ten is complete, one block of 5 bands covers it ...
+    main = [paint(image(disc, 0, 0), (0, 0, 0)), paint(image(disc.point(lambda v: v * WASH // 255), 0, 0)),
+            *(paint(n) for n in numerals())]
+    # Seconds come as two digits. Once a ten is complete, one block of 10 strips' height covers it ...
     for ten in range(1, 6):
-        conditions = [(SEC_TENS, GTE, ten)]
-        add(tint(image(block, 0, band_top(5 * ten))), conditions)
-        for k in range(5 * ten - 4, 5 * ten + 1):
-            for node in dark_digits(k):
-                add(node, conditions)
-    # ... and the bands of the running ten come one by one.
+        band(S - 10 * BAND * ten, 10 * BAND, [(SEC_TENS, GTE, ten)])
+    # ... and the strips of the running ten come one by one.
     for ten in range(6):
-        for n in range(1, 5):
-            k = 5 * ten + n
-            conditions = [(SEC_TENS, GTE, ten), (SEC_TENS, LTE, ten), (SEC_ONES, GTE, STEP * n)]
-            add(tint(image(strip, 0, band_top(k))), conditions)
-            for node in dark_digits(k):
-                add(node, conditions)
+        for one in range(1, 10):
+            band(S - BAND * (10 * ten + one), BAND, [(SEC_TENS, GTE, ten), (SEC_TENS, LTE, ten), (SEC_ONES, GTE, one)])
 
-    dim = digits((150, 150, 150, 255))
-    aod = [image(Image.new("RGBA", (S, S), (0, 0, 0, 255)), 0, 0), time(dim, TOPS[0], HOUR),
-           time(dim, TOPS[1], MINUTE)]
+    aod = [paint(image(disc, 0, 0), (0, 0, 0)), *(paint(n) for n in numerals())]
     return main, aod
 
 
-def render(nodes, hour, minute, second):
+def render(nodes, hour, minute, second, accent=ACCENT):
     """What the watch should show: for the preview pictures and the thumbnail."""
-    values = {HOUR: hour, MINUTE: minute, SEC_TENS: second // 10, SEC_ONES: second % 10}
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 255))
+    values = {HOUR_TENS: hour // 10, HOUR_ONES: hour % 10, MINUTE_TENS: minute // 10, MINUTE_ONES: minute % 10,
+              SEC_TENS: second // 10, SEC_ONES: second % 10}
+    img = Image.new("RGB", (S, S))
     test = {EQ: lambda a, b: a == b, GTE: lambda a, b: a >= b, LTE: lambda a, b: a <= b}
-
-    def paste(sprite, x, y):
-        layer = Image.new("RGBA", (S, S))
-        layer.paste(sprite, (x, y))
-        img.alpha_composite(layer)
-
     for node in nodes:
-        if not all(test[op](values[source], value) for source, op, value in node.get("when", [])):
-            continue
-        if node["tag"] == 0x68:
-            x, y, _, _ = node["frame"]
-            child = node["children"][0]
-            for c in f"{values[child['meta'][9]]:02d}":
-                paste(child["frames"][int(c)], x, y)
-                x += child["frames"][int(c)].width
-        else:
-            paste(node["frames"][0], node["x"], node["y"])
-    return img.convert("RGB")
+        if all(test[op](values[source], value) for source, op, value in node.get("when", [])):
+            frames = node["frames"]
+            mask = frames[values.get(node["meta"][9], 0) % len(frames)]
+            img.paste(node["color"] or accent, (node["x"], node["y"]), mask)
+    return img
 
 
 def main():
@@ -187,8 +172,9 @@ def main():
     (OUT / "flux.bin").write_bytes(data)
     shot.save(OUT / "flux-preview.png")
     sheet = Image.new("RGB", (4 * S + 30, S), (80, 80, 80))
-    for i, moment in enumerate(((10, 9, 0), (12, 34, 18), (23, 58, 40), (6, 47, 59))):
-        sheet.paste(render(face, *moment), (i * (S + 10), 0))
+    moments = ((10, 9, 0, ACCENT), (10, 9, 30, ACCENT), (2, 12, 37, (66, 77, 255)), (23, 58, 59, (13, 210, 90)))
+    for i, (hour, minute, second, accent) in enumerate(moments):
+        sheet.paste(render(face, hour, minute, second, accent), (i * (S + 10), 0))
     sheet.save(OUT / "flux-preview-seconds.png")
     print(f"flux.bin {len(data)} bytes, {len(face)} layers")
 

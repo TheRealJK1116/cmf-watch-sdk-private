@@ -29,7 +29,7 @@ FULL, WELL, TRACK = ACCENT + (255,), ACCENT + (68,), ACCENT + (84,)
 # live-value ids (fmc docs, "Data-source ids")
 HOUR, MINUTE, HOUR_HAND, MINUTE_HAND, SECOND_HAND, WEEKDAY = 0x01, 0x0B, 0x0A, 0x0E, 0x72, 0x18
 STEPS, HEART, CALORIES_PCT, BATTERY = 0x19, 0x1A, 0x26, 0x24
-RGB565, RGB565A = 4, 5
+RGB565, RGB565A, ALPHA4 = 4, 5, 13  # ALPHA4: a shape only, coloured by the widget's meta
 
 
 # ---------------------------------------------------------------- drawing
@@ -331,6 +331,10 @@ def values(hour, minute, second, day, bpm, battery, steps, kcal_pct):
 
 def encode(img, cf):
     out = bytearray()
+    if cf == ALPHA4:  # two pixels a byte, high nibble first; widths are even, so rows need no padding
+        a = [(v + 8) // 17 for v in img.tobytes()]
+        return lz4.block.compress(bytes(a[i] << 4 | a[i + 1] for i in range(0, len(a), 2)),
+                                  mode="high_compression", store_size=False)
     for r, g, b, a in img.convert("RGBA").getdata():
         out += struct.pack("<H", (r >> 3) << 11 | (g >> 2) << 5 | b >> 3)
         if cf == RGB565A:
@@ -376,8 +380,9 @@ def build(name, main, aod, thumbnail):
                 x, y, w, h = n["frame"]
                 frame = struct.pack("<HHHHB", x, y, w, h, 2) + bytes(12)  # 2: centre along the row
                 return tlv(0x68, tlv(0x48, frame) + when(n) + b"".join(node(c) for c in n["children"]))
-            full = n["frames"][0].size == (S, S) and n["frames"][0].getextrema()[3][0] == 255
-            cf = RGB565 if full else RGB565A
+            first = n["frames"][0]
+            full = first.mode == "RGBA" and first.size == (S, S) and first.getextrema()[3][0] == 255
+            cf = ALPHA4 if first.mode == "L" else RGB565 if full else RGB565A
             body = tlv(0x01, struct.pack("<hh", n["x"], n["y"]) + n["meta"] + ref(n["frames"], cf)) + when(n)
             if "fmt" in n:
                 body += tlv(0x40, bytes([n["fmt"]]))
