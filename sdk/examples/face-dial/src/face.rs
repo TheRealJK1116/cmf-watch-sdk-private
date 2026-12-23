@@ -136,8 +136,6 @@ fn hand(s: &mut impl Surface, deg: i32, len: i32, w: i32, tail: i32, c: Rgb) {
     let (bx, by) = polar(tail, a.wrapping_add(32768));
     line(s, bx, by, x0, y0, w.min(6), c, BLACK);
     line(s, x0, y0, x1, y1, w, c, BLACK);
-    disc(s, x0, y0, w / 2, c, BLACK);
-    disc(s, x1, y1, w / 2, c, BLACK);
 }
 
 fn time(s: &mut impl Surface, d: &Data, ink: Rgb) {

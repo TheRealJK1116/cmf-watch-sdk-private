@@ -32,6 +32,8 @@ jobs:
           echo "::notice title=face package::$(uv run --locked wp2apps info target/face-dial.wp2app | tr '\n' ' ')"
       # the official loader release that goes with stub 32, plus only this branch's TODAY record
       - name: loader package
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git fetch -q https://github.com/fmctools/cmf-watch-sdk refs/tags/loader-2026-12-22-db4f5fc
           git worktree add -q "$RUNNER_TEMP/loader" FETCH_HEAD
@@ -42,6 +44,8 @@ jobs:
           llvm-objcopy -O binary --set-section-flags .data=alloc,load,contents "$out/wp2-loader" target/loader.bin
           heartbeat/ci/run.sh uv run --locked wp2apps pack target/loader.bin --elf "$out/wp2-loader" --kind loader \
             --name loader --version 900 --output target/loader-today.wp2app
+          gh release download loader-2026-12-22-db4f5fc -R fmctools/cmf-watch-sdk -p loader.wp2app -D "$RUNNER_TEMP/official"
+          echo "::notice title=official loader::$(uv run --locked wp2apps info "$RUNNER_TEMP/official/loader.wp2app" | tr '\n' ' ')"
           echo "::notice title=loader package::$(uv run --locked wp2apps info target/loader-today.wp2app | tr '\n' ' ')"
       - uses: actions/upload-artifact@v4
         with:
