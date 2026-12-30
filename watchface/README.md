@@ -77,12 +77,12 @@ Bold for the date, npm `@fontsource/roboto`, SIL OFL
 
 # Vernier, recoloured
 
-Vernier is Mehadi's face, from the FMC store, so it is not in this repository.
-`vernier.py` takes your own download of it and writes a copy with a black background, a white seconds dot, and the
-band, pointer line and heart (and the always-on line and minute) in the colour chosen on the watch. Not yet tried on
-a watch.
+Vernier is Mehadi's face, from the FMC store. `vernier-mine.bin` is a copy with a black background, a white seconds
+dot, and the band, pointer line and heart (and the always-on line and minute) in the colour chosen on the watch. Not
+yet tried on a watch.
 
 ```bash
-uv run --locked --with lz4 --with pillow python watchface/vernier.py <downloaded .bin> vernier-mine.bin
-uv run --locked wp2apps face vernier-mine.bin --address <ADDRESS>
+uv run --locked wp2apps face watchface/vernier-mine.bin --address <ADDRESS>
 ```
+
+`vernier.py` made it from the downloaded original: `python watchface/vernier.py <original .bin> <output>`.
