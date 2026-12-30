@@ -12,7 +12,7 @@ import zlib
 from pathlib import Path
 
 import lz4.block
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 
 from build import RGB565, RGB565A, S, encode, image, tint, tlv
 
@@ -181,6 +181,14 @@ def accented(img, strength=1.0):
     return pixels(img, lambda p: (*ORANGE, round(p[3] * strength)))
 
 
+def round_screen():
+    """The screen's circle. The watch shows the square around it too when choosing a colour, so nothing coloured may
+    reach past it."""
+    mask = Image.new("L", (S * 4, S * 4))
+    ImageDraw.Draw(mask).ellipse((0, 0, S * 4 - 1, S * 4 - 1), fill=255)
+    return mask.resize((S, S), Image.LANCZOS)
+
+
 def convert(face):
     main, aod = face.screens()
     back = main[0]["keys"][0]
@@ -193,7 +201,8 @@ def convert(face):
     full = original.getpixel((S - 1, S // 2))
     band = pixels(original, lambda p: (*ORANGE, round(255 * min(1.0, max(0, p[0] - ground[0]) / (full[0] - ground[0]))))
                   if orange(p) else (0, 0, 0, 0))
-    box = band.getbbox()
+    band.putalpha(ImageChops.multiply(band.getchannel("A"), round_screen()))
+    box = band.getchannel("A").getbbox()
     band = band.crop(box)
     # black, keeping the thin ring around the hour
     face.replace(back, pixels(original, lambda p: p if not orange(p) and light(p) > 90 else BLACK), RGB565)
