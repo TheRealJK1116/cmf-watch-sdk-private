@@ -2,7 +2,7 @@
 three-line numerals laid over them, and the date.
 
 Run: python watchface/contour.py <dir with roboto-latin-700-normal.woff>   (needs Pillow and lz4)
-Date font: Roboto Bold (SIL OFL 1.1), npm @fontsource/roboto. The numerals are drawn here.
+Date font: Roboto Bold (SIL OFL 1.1), npm @fontsource/roboto 5.2.8. The numerals are drawn here.
 
 The screen is split: on the left the numerals are in the colour on black, on the right the date is black on the
 colour. The colour is the one chosen in the watch's face editor (white to start).
@@ -46,7 +46,8 @@ MINUTE_PLACES = tuple(placed(*p) for p in MINUTES)
 HALO = round(10 * K)  # the gap of background colour around the minutes, where they cross the hours
 SPLIT = 312  # left of it the numerals are in the colour on black, right of it the date is black on the colour
 DATE_X, MONTH_Y, DAY_Y = 378, 204, 248
-MONTHS = "DEC JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV".split()  # the watch draws picture month % 12
+# The watch draws picture (month - 2) % 12: measured on a real one, where month % 12 read two months behind.
+MONTHS = "FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC JAN".split()
 
 
 # ---------------------------------------------------------------- strokes
@@ -269,7 +270,8 @@ def render(nodes, hour, minute, month, day, theme=WHITE):
                 img.paste(g, (x, y), g)
                 x += g.width
             continue
-        picture = node["frames"][values.get(node["meta"][9], 0) % len(node["frames"])]
+        source = node["meta"][9]
+        picture = node["frames"][(values.get(source, 0) - (2 if source == MONTH else 0)) % len(node["frames"])]
         if picture.mode == "L":
             img.paste(node["color"] or theme, (node["x"], node["y"]), picture)
         else:
