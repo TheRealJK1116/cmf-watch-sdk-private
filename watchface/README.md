@@ -5,8 +5,8 @@ fills in every number itself. An earlier version runs on a real watch; this one 
 
 ![Preview](preview.png)
 
-Time and date, hands, heart rate (left), battery (right), steps (bottom), and an arc from 2 to 6 o'clock that fills
-with the share of your calorie goal reached. With always-on display: time and hands in grey.
+Time and date, hands, heart rate (left), battery (right), steps (bottom), and an arc from 2 to 8 o'clock that fills
+with the share of your calorie goal reached: the whole arc is the goal set on the watch. With always-on display: time and hands in grey.
 
 ## Install
 

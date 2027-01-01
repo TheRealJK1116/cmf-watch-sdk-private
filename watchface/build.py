@@ -1,7 +1,7 @@
 """Builds dial.bin, a stock watch face for the CMF Watch Pro 2, and preview pictures of it.
 
 Run: python watchface/build.py <dir with inter-latin-500-normal.woff>   (needs Pillow and lz4)
-Font: Inter Medium (SIL OFL 1.1), npm @fontsource/inter.
+Font: Inter Medium (SIL OFL 1.1), npm @fontsource/inter 5.2.8.
 
 File layout: fmc's docs/cmf-protocol.md and cmf-watch-utils' watchface.md (both reverse-engineered); node shapes as
 fmc's editor writes them. The watch feeds every live value itself."""
@@ -111,7 +111,7 @@ def tinted():
     for deg in (240, 300, 0, 60):
         x, y = (v / SS for v in polar(218, deg))
         d.rectangle(((x - 4) * SS, (y - 4) * SS, (x + 4) * SS, (y + 4) * SS), fill=FULL)
-    # the calorie track: 2 to 6 o'clock is the goal, 6 to 8 only continues it
+    # the calorie track: its whole length, 2 to 8 o'clock, is the goal set on the watch
     for i in range(15):
         sector(d, 182, 207, 60 + 12 * i + 1, 60 + 12 * i + 11, TRACK)
     # inside r = 226: the glass is round, and the first KCAL reached past what it shows
@@ -142,7 +142,7 @@ def calorie_fill():
     """The lit goal arc. The watch clips it to the share of the calorie goal reached."""
     img = canvas(414, 414)
     d = ImageDraw.Draw(img)
-    for i in range(10):
+    for i in range(15):
         sector(d, 182, 207, 60 + 12 * i + 1, 60 + 12 * i + 11, FULL, cx=207, cy=207)
     return shrink(img)
 
@@ -247,7 +247,7 @@ def screens():
         image(Image.new("RGBA", (S, S), (0, 0, 0, 255)), 0, 0),
         tint(image(tinted(), 0, 0)),
         image(words, *at),
-        tint(ring(calorie_fill(), C - 207, C - 207, CALORIES_PCT, 60, 180, 26)),
+        tint(ring(calorie_fill(), C - 207, C - 207, CALORIES_PCT, 60, 240, 26)),
         tint(ring(battery_fill(), C + 97 - 61, C - 61, BATTERY, -135, 135, 19)),
         row(C - 97 - 61, C + 18 - h // 2, 122, h, [number(value, 3, 0, 0, HEART, auto=True)]),
         row(C + 97 - 61, C + 2 - h // 2, 122, h,
